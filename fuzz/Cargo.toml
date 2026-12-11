@@ -1,0 +1,34 @@
+[package]
+name = "laravel-rust-telegram-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+laravel-rust-telegram-core = { path = "../crates/laravel-rust-telegram-core" }
+serde_json = "1"
+
+[[bin]]
+name = "reply_and_redact"
+path = "fuzz_targets/reply_and_redact.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chunk_and_escape"
+path = "fuzz_targets/chunk_and_escape.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multipart_and_validation"
+path = "fuzz_targets/multipart_and_validation.rs"
+test = false
+doc = false
+bench = false

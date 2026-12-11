@@ -1,0 +1,134 @@
+//! Configuration section for `laravel-rust-telegram`.
+//!
+//! PHP: `config/services.php` (`services.telegram.*` and legacy `services.telegram-bot-api.*`).
+
+use std::fmt;
+
+use laravel::config::{Env, Section};
+use laravel::time::ExactDuration;
+use laravel_rust_telegram_core::{API_BASE_URI, BotToken, Endpoint};
+
+/// Primary environment variable for the bot token.
+const TOKEN_VARIABLE: &str = "TELEGRAM_BOT_TOKEN";
+
+/// Fallback environment variable for the bot token.
+const LEGACY_TOKEN_VARIABLE: &str = "TELEGRAM_TOKEN";
+
+/// Environment variable for a custom Bot API base URI.
+const BASE_URI_VARIABLE: &str = "TELEGRAM_BASE_URI";
+
+/// Reads the bot token as a raw string so typed-env parse errors can never print a secret value.
+fn read_token(env: &Env) -> Option<String> {
+    env.get::<String>(TOKEN_VARIABLE)
+        .or_else(|| env.get::<String>(LEGACY_TOKEN_VARIABLE))
+        .filter(|v| !v.trim().is_empty())
+}
+
+/// Package settings read from environment variables.
+///
+/// ```
+/// use laravel::Application;
+/// use laravel_rust_telegram::TelegramConfig;
+///
+/// let _builder = Application::configure().with_config(|config, _env| {
+///     config.section_mut::<TelegramConfig>().timeout = std::time::Duration::from_secs(15).into();
+/// });
+/// ```
+#[derive(Clone, Section)]
+#[non_exhaustive]
+pub struct TelegramConfig {
+    /// Bot token (`TELEGRAM_BOT_TOKEN`, fallback `TELEGRAM_TOKEN`). Redacted from `Debug`.
+    #[env(with = read_token)]
+    pub token: Option<String>,
+    /// Telegram Bot API base URI (`TELEGRAM_BASE_URI`). Defaults to `https://api.telegram.org`.
+    ///
+    /// Must be `https://` or `http://` on a numeric loopback IP (`127.0.0.1` / `::1`).
+    #[env("TELEGRAM_BASE_URI", default = API_BASE_URI.to_owned())]
+    pub base_uri: String,
+    /// Per-request HTTP timeout in seconds (`TELEGRAM_TIMEOUT`). Defaults to 30 seconds.
+    #[env("TELEGRAM_TIMEOUT", seconds, default = 30)]
+    pub timeout: ExactDuration,
+    /// TCP connection timeout in seconds (`TELEGRAM_CONNECT_TIMEOUT`). Defaults to 10 seconds.
+    #[env("TELEGRAM_CONNECT_TIMEOUT", seconds, default = 10)]
+    pub connect_timeout: ExactDuration,
+}
+
+impl fmt::Debug for TelegramConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let base_uri_desc = if self.base_uri == API_BASE_URI {
+            "Telegram's default API"
+        } else {
+            "custom address from `TELEGRAM_BASE_URI`"
+        };
+        f.debug_struct("TelegramConfig")
+            .field(
+                "token",
+                if self.token.is_some() {
+                    &"[redacted]"
+                } else {
+                    &None::<&str>
+                },
+            )
+            .field("base_uri", &base_uri_desc)
+            .field("timeout", &self.timeout)
+            .field("connect_timeout", &self.connect_timeout)
+            .finish()
+    }
+}
+
+impl TelegramConfig {
+    /// Parses and validates the configured Bot API [`Endpoint`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError`] naming `TELEGRAM_BASE_URI` without echoing the URL value.
+    pub fn endpoint(&self) -> Result<Endpoint, ConfigError> {
+        Endpoint::parse(&self.base_uri)
+            .map_err(|err| ConfigError::new(format!("`{BASE_URI_VARIABLE}`: {err}")))
+    }
+
+    /// Parses and validates the configured [`BotToken`], if set.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError`] without echoing the token value if it is malformed.
+    pub fn bot_token(&self) -> Result<Option<BotToken>, ConfigError> {
+        match &self.token {
+            None => Ok(None),
+            Some(raw) => BotToken::new(raw.clone())
+                .map(Some)
+                .map_err(|err| ConfigError::new(format!("`{TOKEN_VARIABLE}`: {err}"))),
+        }
+    }
+
+    /// Validates the endpoint, timeouts, and (when present) bot token syntax.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError`] naming the invalid setting without leaking secret values.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        self.endpoint()?;
+        if self.timeout.is_zero() || self.connect_timeout.is_zero() {
+            return Err(ConfigError::new(
+                "telegram.timeout and telegram.connect_timeout must be greater than zero",
+            ));
+        }
+        let _ = self.bot_token()?;
+        Ok(())
+    }
+}
+
+/// Invalid Telegram configuration or missing production credentials.
+///
+/// Never contains the bot token or raw custom endpoint URLs.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct ConfigError(String);
+
+impl ConfigError {
+    /// Creates a new configuration error.
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}

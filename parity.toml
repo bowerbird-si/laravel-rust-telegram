@@ -31,7 +31,7 @@ count = 93
 source = "self"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-11
 
 # ------------------------------------------------------------------------------
@@ -403,14 +403,27 @@ tests = [
 [[ability]]
 id = "channel.send_and_routing"
 upstream = "TelegramChannel::send(), routeNotificationFor('telegram'), plain string coercion, sendWhen skip, per-message token override, NotificationFailed event"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-telegram/tests/adapter.rs::channel_conformance_matches_php_fixtures",
+  "crates/laravel-rust-telegram/tests/adapter.rs::multipart_uploads_updates_draft_finalize_and_anonymous_chat_work_over_http",
+  "conformance/fixtures/channel.json#channel:plain-string-and-route",
+  "conformance/fixtures/channel.json#channel:skip-when-send-when-false",
+  "conformance/fixtures/channel.json#channel:skip-when-no-recipient",
+  "conformance/fixtures/channel.json#channel:token-override",
+  "conformance/fixtures/channel.json#channel:failure-dispatches-event-and-rethrows",
+]
 
 [[ability]]
 id = "provider.config_and_registration"
 upstream = "TelegramServiceProvider configuration (token, base_uri, timeouts) and channel registration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-telegram/tests/adapter.rs::provider_validates_config_production_token_and_redacts_secrets",
+  "crates/laravel-rust-telegram/tests/adapter.rs::testing_fake_records_messages_simulates_failures_and_guards_environment",
+]
 
 [[ability]]
 id = "facade.telegram"
