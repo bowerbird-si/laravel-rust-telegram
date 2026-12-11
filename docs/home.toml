@@ -1,6 +1,6 @@
 tagline = "Rust port of laravel-notification-channels/telegram: Telegram Bot API notification channel"
 lead = "Send Telegram Bot API notifications from Laravel for Rust with fluent builders for text, files, locations, venues, contacts, polls, dice, media groups, rich messages, streaming drafts, keyboards, chunking, and getUpdates. Tested against 93 PHP-generated fixtures with fail-closed bot token redaction. Use the adapter with Laravel for Rust 0.3, or the core crate standalone."
-install = "laravel-rust-telegram = { git = \"https://github.com/bowerbird-si/laravel-rust-telegram\" }"
+install = "laravel-rust-telegram = \"0.1\""
 
 [[feature]]
 title = "All ten message builders"

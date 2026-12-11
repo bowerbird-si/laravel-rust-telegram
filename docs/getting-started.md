@@ -14,7 +14,7 @@ Add the crate to `Cargo.toml`:
 
 ```toml
 [dependencies]
-laravel-rust-telegram = { git = "https://github.com/bowerbird-si/laravel-rust-telegram" }
+laravel-rust-telegram = "0.1"
 serde_json = "1"
 ```
 
@@ -22,7 +22,7 @@ To use only the builders and transport-agnostic client without Laravel for Rust:
 
 ```toml
 [dependencies]
-laravel-rust-telegram-core = { git = "https://github.com/bowerbird-si/laravel-rust-telegram" }
+laravel-rust-telegram-core = "0.1"
 ```
 
 ## Register the service provider

@@ -6,6 +6,13 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
+Requires `laravel-rust` 0.3 for `laravel-rust-telegram`; `laravel-rust-telegram-core` has no framework dependency.
+
 ### Added
 
-- The package scaffold.
+- `laravel-rust-telegram-core`: framework-free builders for text (`TelegramMessage`), files (`TelegramFile`), locations (`TelegramLocation`), venues (`TelegramVenue`), contacts (`TelegramContact`), polls (`TelegramPoll`), dice (`TelegramDice`), media groups (`TelegramMediaGroup`), rich messages (`TelegramRichMessage`), streaming drafts (`TelegramRichMessageDraft`), and updates (`TelegramUpdates`), plus inline and reply keyboards, Markdown/MarkdownV2 escaping, UTF-8 chunking, multipart upload encoding, HTTP 429 retries, and fail-closed bot token redaction.
+- `laravel-rust-telegram`: Laravel for Rust 0.3 `TelegramChannel`, `TelegramConfig` (default and named bots), `TelegramServiceProvider`, `Telegram` service, `TelegramTransport` (endpoint-bound, no redirects, no-proxy loopback client, 1 MiB response cap), `NotificationFailed` event, and `testing::fake()` guarded to `APP_ENV=testing`.
+- PHP 8.5 conformance oracle for `laravel-notification-channels/telegram` 8.0.0 with 93 generated fixtures covering 28 covered abilities and 3 deliberate divergences.
+- Threat model (`design/threat-model.md`), three `cargo-fuzz` targets, compiled `quickstart` example, and user documentation in `docs/`.

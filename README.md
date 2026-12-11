@@ -1,7 +1,7 @@
 # laravel-rust-telegram
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-telegram/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-telegram/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-rust-telegram/blob/main/docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2093%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-telegram/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-telegram/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-telegram?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-telegram) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-telegram?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-telegram) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2093%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
 Rust port of [`laravel-notification-channels/telegram`](https://github.com/laravel-notification-channels/telegram): Telegram Bot API notification channel with fluent builders for text, files, locations, venues, contacts, polls, dice, media groups, rich messages, streaming drafts, keyboards, chunking, and `getUpdates`.
@@ -12,7 +12,7 @@ It produces the same payloads, multipart parts, chunk splits, 429 retry rules, a
 
 ```toml
 [dependencies]
-laravel-rust-telegram = { git = "https://github.com/bowerbird-si/laravel-rust-telegram" }
+laravel-rust-telegram = "0.1"
 serde_json = "1"
 ```
 
