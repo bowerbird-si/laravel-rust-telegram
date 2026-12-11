@@ -1,0 +1,13 @@
+{
+    "name": "bowerbird-si/laravel-rust-telegram-conformance",
+    "description": "The PHP oracle for laravel-rust-telegram's conformance fixtures.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "laravel-notification-channels/telegram": "8.0.0"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
