@@ -2,6 +2,7 @@
 //!
 //! PHP: `NotificationChannels\Telegram\Telegram` container binding and `Facades\Telegram`.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -38,6 +39,7 @@ pub struct Telegram {
 
 struct Inner {
     client: Result<Arc<TelegramClient>, ConfigError>,
+    bots: BTreeMap<String, Arc<TelegramClient>>,
     fake: Mutex<Option<FakeState>>,
 }
 
@@ -53,7 +55,11 @@ impl fmt::Debug for Telegram {
             }
             Err(_) => "misconfigured",
         };
-        f.debug_struct("Telegram").field("state", &state).finish()
+        let bot_names: Vec<&str> = self.inner.bots.keys().map(String::as_str).collect();
+        f.debug_struct("Telegram")
+            .field("state", &state)
+            .field("bots", &bot_names)
+            .finish()
     }
 }
 
@@ -64,21 +70,44 @@ impl Telegram {
     /// and surface the error only when sending.
     #[must_use]
     pub fn from_config(config: &TelegramConfig) -> Self {
+        let (client, bots) = build_clients(config);
         Self {
             inner: Arc::new(Inner {
-                client: build_client(config),
+                client,
+                bots,
                 fake: Mutex::new(None),
             }),
         }
     }
 
-    /// Returns the underlying [`TelegramClient`].
+    /// Returns the underlying default [`TelegramClient`].
+    ///
+    /// Calling methods directly on this client bypasses [`crate::testing::fake`].
     ///
     /// # Errors
     ///
     /// Returns [`ConfigError`] if the service configuration was invalid.
     pub fn client(&self) -> Result<&TelegramClient, ConfigError> {
-        self.inner.client.as_deref().map_err(Clone::clone)
+        self.client_for(None)
+    }
+
+    /// Returns the [`TelegramClient`] for a named bot profile, or the default client when `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError`] if the configuration is invalid or the named bot does not exist.
+    pub fn client_for(&self, bot_name: Option<&str>) -> Result<&TelegramClient, ConfigError> {
+        match bot_name {
+            None => self.inner.client.as_deref().map_err(Clone::clone),
+            Some(name) => {
+                let _ = self.inner.client.as_deref().map_err(Clone::clone)?;
+                self.inner
+                    .bots
+                    .get(name)
+                    .map(Arc::as_ref)
+                    .ok_or_else(|| ConfigError::new(format!("no Telegram bot is named `{name}`")))
+            }
+        }
     }
 
     /// Returns the configuration error if the client could not be constructed.
@@ -118,7 +147,7 @@ impl Telegram {
             return fake.record_send(envelope);
         }
         let client = self
-            .client()
+            .client_for(envelope.bot_name())
             .map_err(|err| Error::Communication(err.to_string()))?;
         client.send(envelope).await
     }
@@ -132,7 +161,7 @@ impl Telegram {
         if let Some(fake) = self.fake() {
             return Ok(fake.record_finalize(draft)?);
         }
-        Ok(self.client()?.finalize_draft(draft).await?)
+        Ok(self.client_for(draft.bot_name())?.finalize_draft(draft).await?)
     }
 
     /// Fetches updates via `getUpdates`.
@@ -160,13 +189,48 @@ impl Telegram {
     }
 }
 
-fn build_client(config: &TelegramConfig) -> Result<Arc<TelegramClient>, ConfigError> {
-    config.validate()?;
-    let endpoint = config.endpoint()?;
-    let token = config.bot_token()?;
-    let transport = TelegramTransport::new(config, &endpoint)?;
-    let client = Client::new(token, transport)
-        .with_endpoint(endpoint)
-        .with_sleeper(Arc::new(TokioSleeper));
-    Ok(Arc::new(client))
+fn build_clients(
+    config: &TelegramConfig,
+) -> (
+    Result<Arc<TelegramClient>, ConfigError>,
+    BTreeMap<String, Arc<TelegramClient>>,
+) {
+    if let Err(err) = config.validate() {
+        return (Err(err), BTreeMap::new());
+    }
+    let endpoint = match config.endpoint() {
+        Ok(ep) => ep,
+        Err(err) => return (Err(err), BTreeMap::new()),
+    };
+    let token = match config.bot_token() {
+        Ok(tok) => tok,
+        Err(err) => return (Err(err), BTreeMap::new()),
+    };
+    let named_tokens = match config.named_bot_tokens() {
+        Ok(map) => map,
+        Err(err) => return (Err(err), BTreeMap::new()),
+    };
+    let transport = match TelegramTransport::new(config, &endpoint) {
+        Ok(t) => t,
+        Err(err) => return (Err(err), BTreeMap::new()),
+    };
+
+    let sleeper: Arc<dyn laravel_rust_telegram_core::Sleeper> = Arc::new(TokioSleeper);
+    let default_client = Arc::new(
+        Client::new(token, transport.clone())
+            .with_endpoint(endpoint.clone())
+            .with_sleeper(Arc::clone(&sleeper)),
+    );
+
+    let mut bots = BTreeMap::new();
+    for (name, bot_tok) in named_tokens {
+        let bot_client = Arc::new(
+            Client::new(Some(bot_tok), transport.clone())
+                .with_endpoint(endpoint.clone())
+                .with_sleeper(Arc::clone(&sleeper)),
+        );
+        bots.insert(name, bot_client);
+    }
+
+    (Ok(default_client), bots)
 }

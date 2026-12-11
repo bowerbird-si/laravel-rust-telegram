@@ -15,6 +15,7 @@ Add the crate to `Cargo.toml`:
 ```toml
 [dependencies]
 laravel-rust-telegram = { git = "https://github.com/bowerbird-si/laravel-rust-telegram" }
+serde_json = "1"
 ```
 
 To use only the builders and transport-agnostic client without Laravel for Rust:
@@ -73,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Implement `Receives<TelegramChannel>` on your notifiable and `ToChannel<TelegramChannel, User>` on your notification:
 
 ```rust
-use laravel::notification::{self, Notification, Receives, ToChannel};
+use laravel::notification::{Notification, Receives, ToChannel};
 use laravel_rust_telegram::{TelegramChannel, TelegramEnvelope, TelegramMessage, TelegramRoute};
 
 pub struct User {
@@ -82,7 +83,12 @@ pub struct User {
 
 impl Receives<TelegramChannel> for User {
     fn route(&self) -> Option<TelegramRoute> {
-        self.telegram_chat_id.map(TelegramRoute::chat)
+        // Return `TelegramRoute::FromMessage` when the user has no stored chat ID
+        // if your notifications may still set `.to(chat_id)` on the message itself.
+        Some(
+            self.telegram_chat_id
+                .map_or(TelegramRoute::FromMessage, TelegramRoute::chat),
+        )
     }
 }
 
@@ -98,20 +104,35 @@ impl ToChannel<TelegramChannel, User> for InvoicePaid {
     fn message(&self, _user: &User) -> laravel::Result<impl Into<TelegramEnvelope>> {
         Ok(TelegramMessage::create("")
             .line("Your invoice has been *PAID*.")
-            .button("View Invoice", format!("https://example.com/invoices/{}", self.invoice_id)))
+            .button(
+                "View Invoice",
+                format!("https://example.com/invoices/{}", self.invoice_id),
+            ))
     }
 }
 ```
 
-To send to a chat or channel without a user model, use `TelegramChat`:
+To send to a chat or channel without a user model, implement `Notification<TelegramChat>` and `ToChannel<TelegramChannel, TelegramChat>` and pass `TelegramChat`:
 
 ```rust
-use laravel::notification;
-use laravel_rust_telegram::TelegramChat;
+use laravel::notification::{self, Notification, ToChannel};
+use laravel_rust_telegram::{TelegramChannel, TelegramChat, TelegramEnvelope, TelegramMessage};
+
+pub struct DeploymentFinished;
+
+impl Notification<TelegramChat> for DeploymentFinished {
+    type Channels = TelegramChannel;
+}
+
+impl ToChannel<TelegramChannel, TelegramChat> for DeploymentFinished {
+    fn message(&self, _: &TelegramChat) -> laravel::Result<impl Into<TelegramEnvelope>> {
+        Ok(TelegramMessage::create("Release deployed."))
+    }
+}
 
 async fn notify_channel() -> laravel::Result<()> {
     notification::to(&TelegramChat::new("@alerts_channel"))
-        .send(InvoicePaid { invoice_id: 42 })
+        .send(DeploymentFinished)
         .await
 }
 ```

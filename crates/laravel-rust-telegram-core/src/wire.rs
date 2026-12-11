@@ -1,10 +1,15 @@
 //! Form-urlencoded and multipart/form-data wire encoders for the Telegram Bot API.
 
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde_json::Value;
 use url::form_urlencoded;
 
 use crate::error::Error;
 use crate::types::{MultipartPart, Payload};
+
+static BOUNDARY_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Encodes a [`Payload`] as `application/x-www-form-urlencoded`, matching PHP's `Telegram::formParams()`.
 ///
@@ -40,8 +45,10 @@ pub fn encode_form_params(payload: &Payload) -> Result<Vec<u8>, Error> {
 
 /// Encodes [`MultipartPart`] slices into a `multipart/form-data` body and returns `(content_type, body)`.
 ///
-/// Sanitizes field names and filenames to strip CR/LF and escape quotes, preventing
-/// multipart header injection. Picks a boundary guaranteed not to collide with any part's bytes.
+/// Matches Guzzle's `MultipartStream`:
+/// - Uses basename-only filenames in `Content-Disposition` (sanitized against CR/LF/quotes).
+/// - Emits a per-part `Content-Type` header when a filename is present.
+/// - Picks a boundary guaranteed not to collide with any part's bytes.
 #[must_use]
 pub fn encode_multipart(parts: &[MultipartPart]) -> (String, Vec<u8>) {
     let boundary = choose_boundary(parts);
@@ -55,9 +62,18 @@ pub fn encode_multipart(parts: &[MultipartPart]) -> (String, Vec<u8>) {
         body.push(b'"');
 
         if let Some(filename) = &part.filename {
+            let basename = Path::new(filename)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(filename);
+            let safe_name = sanitize_header_param(basename);
             body.extend_from_slice(b"; filename=\"");
-            body.extend_from_slice(sanitize_header_param(filename).as_bytes());
+            body.extend_from_slice(safe_name.as_bytes());
             body.push(b'"');
+
+            let mime = mime_for_filename(basename);
+            body.extend_from_slice(b"\r\nContent-Type: ");
+            body.extend_from_slice(mime.as_bytes());
         }
 
         body.extend_from_slice(b"\r\n\r\n");
@@ -71,6 +87,28 @@ pub fn encode_multipart(parts: &[MultipartPart]) -> (String, Vec<u8>) {
 
     let content_type = format!("multipart/form-data; boundary={boundary}");
     (content_type, body)
+}
+
+fn mime_for_filename(filename: &str) -> &'static str {
+    let ext = Path::new(filename)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("pdf") => "application/pdf",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("mp4") => "video/mp4",
+        Some("mp3") => "audio/mpeg",
+        Some("ogg" | "oga") => "audio/ogg",
+        Some("txt") => "text/plain",
+        Some("csv") => "text/csv",
+        Some("json") => "application/json",
+        Some("zip") => "application/zip",
+        _ => "application/octet-stream",
+    }
 }
 
 fn sanitize_header_param(value: &str) -> String {
@@ -87,13 +125,16 @@ fn sanitize_header_param(value: &str) -> String {
 }
 
 fn choose_boundary(parts: &[MultipartPart]) -> String {
-    let mut counter: u64 = 0;
+    // Mix a monotonic sequence and content-length fingerprint so collision is virtually impossible
+    // on the first pass while still verifying safety.
+    let total_len: usize = parts.iter().map(|p| p.as_bytes().len()).sum();
+    let seq = BOUNDARY_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut salt: u64 = seq
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add(total_len as u64);
+
     loop {
-        let candidate = if counter == 0 {
-            "----LaravelRustTelegramBoundary7MA4YWxkTrZu0gW".to_owned()
-        } else {
-            format!("----LaravelRustTelegramBoundary7MA4YWxkTrZu0gW{counter}")
-        };
+        let candidate = format!("----LaravelRustTelegramBnd{salt:016x}");
         let needle = candidate.as_bytes();
         let collides = parts
             .iter()
@@ -101,7 +142,7 @@ fn choose_boundary(parts: &[MultipartPart]) -> String {
         if !collides {
             return candidate;
         }
-        counter = counter.saturating_add(1);
+        salt = salt.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
     }
 }
 
@@ -111,19 +152,23 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn multipart_sanitizes_header_injection_and_avoids_boundary_collision() {
-        let colliding = b"----LaravelRustTelegramBoundary7MA4YWxkTrZu0gW".to_vec();
+    fn multipart_sanitizes_headers_uses_basename_and_emits_content_type() {
         let parts = vec![
             MultipartPart::text("chat_id\r\nX-Injected: yes", "12345"),
-            MultipartPart::bytes("document", colliding, Some("evil\"\r\nname=\"x.txt".to_owned())),
+            MultipartPart::bytes(
+                "document",
+                b"%PDF-1.4".to_vec(),
+                Some("/tmp/dir/report.pdf".to_owned()),
+            ),
         ];
         let (ct, body) = encode_multipart(&parts);
         assert!(ct.starts_with("multipart/form-data; boundary="));
-        assert!(ct.ends_with('1'));
         let text = String::from_utf8_lossy(&body);
         assert!(!text.contains("\r\nX-Injected:"));
         assert!(text.contains("name=\"chat_idX-Injected: yes\""));
-        assert!(text.contains("filename=\"evil%22name=%22x.txt\""));
+        assert!(text.contains("filename=\"report.pdf\""));
+        assert!(!text.contains("/tmp/dir/"));
+        assert!(text.contains("Content-Type: application/pdf\r\n\r\n"));
     }
 
     #[test]

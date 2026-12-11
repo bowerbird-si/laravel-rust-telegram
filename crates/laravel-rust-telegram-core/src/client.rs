@@ -13,27 +13,36 @@ use crate::builders::TelegramUpdates;
 use crate::envelope::{SendOutput, TelegramEnvelope};
 use crate::error::Error;
 use crate::rich_message::TelegramRichMessageDraft;
-use crate::secret::{BotToken, redact_token};
-use crate::transport::{HttpRequest, HttpResponse, NoopSleeper, Sleeper, Transport};
+use crate::secret::{BotToken, sanitize_peer_description, sanitize_transport_message};
+use crate::transport::{HttpRequest, HttpResponse, Sleeper, StdSleeper, Transport};
 use crate::types::{FileType, MultipartPart, Payload};
 use crate::wire::{encode_form_params, encode_multipart};
 use crate::{API_BASE_URI, MAX_RATE_LIMIT_RETRIES, MAX_RESPONSE_BYTES, MAX_RETRY_AFTER};
 
 /// Validated Telegram Bot API base URI.
 ///
-/// Permits `https://` to any host, or `http://` strictly to numeric loopback IPs
-/// (`127.0.0.1` or `::1`) for local mock servers. Rejects userinfo, query strings,
-/// and fragments so bot tokens are never routed to untrusted origins or leaked.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Permits `https://` to any host, or `http://` strictly to numeric loopback IP literals
+/// (`127.0.0.0/8` or `::1`) for local mock servers. Rejects userinfo, query strings, fragments,
+/// whitespace, and `/bot` path segments. [`fmt::Debug`] prints only scheme, host, and optional
+/// port—never a custom path.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Endpoint {
     base_uri: String,
+    safe_summary: String,
 }
 
 impl Default for Endpoint {
     fn default() -> Self {
         Self {
             base_uri: API_BASE_URI.to_owned(),
+            safe_summary: "https://api.telegram.org".to_owned(),
         }
+    }
+}
+
+impl fmt::Debug for Endpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Endpoint").field(&self.safe_summary).finish()
     }
 }
 
@@ -44,13 +53,30 @@ impl Endpoint {
         Self::default()
     }
 
-    /// Parses and validates a custom base URI, trimming trailing `/` characters.
+    /// Parses and validates a custom base URI, storing the canonical parsed URL without trailing `/`.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidEndpoint`] without echoing the URL if the URI is malformed,
-    /// contains userinfo/query/fragment, or uses a non-HTTPS scheme outside numeric loopback.
+    /// contains whitespace/control chars, userinfo, query/fragment, a `/bot` path segment,
+    /// or uses a non-HTTPS scheme outside numeric loopback.
     pub fn parse(raw: &str) -> Result<Self, Error> {
+        if raw.is_empty()
+            || raw
+                .bytes()
+                .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        {
+            return Err(Error::InvalidEndpoint(
+                "it must not be empty or contain whitespace or control characters",
+            ));
+        }
+        let Some((scheme_part, rest)) = raw.split_once("://") else {
+            return Err(Error::InvalidEndpoint("it must include a `://` scheme separator"));
+        };
+        if scheme_part.is_empty() || rest.is_empty() {
+            return Err(Error::InvalidEndpoint("it is not a valid URL"));
+        }
+
         let trimmed = raw.trim_end_matches('/');
         let Ok(url) = Url::parse(trimmed) else {
             return Err(Error::InvalidEndpoint("it is not a valid URL"));
@@ -63,6 +89,15 @@ impl Endpoint {
                 "it must not contain a query string or fragment",
             ));
         }
+        if url
+            .path_segments()
+            .is_some_and(|mut segs| segs.any(|seg| seg.len() >= 3 && seg[..3].eq_ignore_ascii_case("bot")))
+        {
+            return Err(Error::InvalidEndpoint(
+                "base URI path must not contain a `/bot...` segment",
+            ));
+        }
+
         match url.scheme() {
             "https" => {
                 if !url.has_host() {
@@ -77,7 +112,7 @@ impl Endpoint {
                 };
                 if !is_numeric_loopback {
                     return Err(Error::InvalidEndpoint(
-                        "plain http is only allowed on numeric loopback addresses (127.0.0.1 or ::1)",
+                        "plain http is only allowed on numeric loopback addresses (127.0.0.0/8 or ::1)",
                     ));
                 }
             }
@@ -87,19 +122,62 @@ impl Endpoint {
                 ));
             }
         }
+
+        // Canonicalize from the parsed Url so the exact validated representation is what gets sent.
+        let canonical = url.as_str().trim_end_matches('/').to_owned();
+        let host_str = url.host_str().unwrap_or("");
+        let safe_summary = match url.port() {
+            Some(port) => format!("{}://{host_str}:{port}", url.scheme()),
+            None => format!("{}://{host_str}", url.scheme()),
+        };
+
         Ok(Self {
-            base_uri: trimmed.to_owned(),
+            base_uri: canonical,
+            safe_summary,
         })
     }
 
-    /// Returns the normalized base URI without trailing slashes.
+    /// Returns the normalized canonical base URI without trailing slashes.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.base_uri
     }
+
+    /// Verifies that an outbound `request_url` targets this exact endpoint (same scheme, host,
+    /// port, base path prefix, `/bot.../<method>` suffix, and no userinfo/query/fragment).
+    #[must_use]
+    pub fn matches_request_url(&self, request_url: &str) -> bool {
+        if request_url
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        {
+            return false;
+        }
+        let Ok(base) = Url::parse(&self.base_uri) else {
+            return false;
+        };
+        let Ok(req) = Url::parse(request_url) else {
+            return false;
+        };
+        if !req.username().is_empty()
+            || req.password().is_some()
+            || req.query().is_some()
+            || req.fragment().is_some()
+        {
+            return false;
+        }
+        if req.scheme() != base.scheme()
+            || req.host() != base.host()
+            || req.port_or_known_default() != base.port_or_known_default()
+        {
+            return false;
+        }
+        let expected_prefix = format!("{}/bot", self.base_uri);
+        request_url.starts_with(&expected_prefix)
+    }
 }
 
-/// Returns `true` if `url` is `http://` targeting a numeric loopback IP (`127.0.0.1` or `::1`).
+/// Returns `true` if `url` is `http://` targeting a numeric loopback IP (`127.0.0.0/8` or `::1`).
 #[must_use]
 pub fn is_loopback_endpoint(endpoint: &str) -> bool {
     Url::parse(endpoint).is_ok_and(|url| {
@@ -184,20 +262,21 @@ impl<T: Transport> fmt::Debug for Client<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Client")
             .field("has_token", &self.token.is_some())
-            .field("base_uri", &self.endpoint.as_str())
+            .field("endpoint", &self.endpoint)
             .finish()
     }
 }
 
 impl<T: Transport> Client<T> {
-    /// Creates a new client with an optional [`BotToken`] and the default Telegram Bot API base URI.
+    /// Creates a new client with an optional [`BotToken`], the default Telegram Bot API endpoint,
+    /// and [`StdSleeper`] so chunking and 429 retries wait properly out of the box.
     #[must_use]
     pub fn new(token: Option<BotToken>, transport: T) -> Self {
         Self {
             token,
             endpoint: Endpoint::default(),
             transport,
-            sleeper: Arc::new(NoopSleeper),
+            sleeper: Arc::new(StdSleeper),
         }
     }
 
@@ -346,8 +425,13 @@ impl<T: Transport> Client<T> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error`] on transport or Telegram API failure.
+    /// Returns [`Error`] on validation, transport, or Telegram API failure.
     pub async fn finalize_draft(&self, draft: &TelegramRichMessageDraft) -> Result<Value, Error> {
+        if draft.token_was_omitted_on_serialize() {
+            return Err(Error::InvalidToken(
+                "per-message raw token overrides cannot be serialized for queued delivery; configure a named bot instead",
+            ));
+        }
         let params = draft.finalize_payload();
         self.send_form_with_token("sendRichMessage", &params, draft.token_override())
             .await
@@ -644,11 +728,9 @@ impl<T: Transport> Client<T> {
                 body: body.clone(),
             };
 
-            let response = self
-                .transport
-                .send(request)
-                .await
-                .map_err(|err| Error::Communication(redact_token(&err.to_string(), raw_token)))?;
+            let response = self.transport.send(request).await.map_err(|err| {
+                Error::Communication(sanitize_transport_message(&err.to_string(), raw_token))
+            })?;
 
             if response.body.len() > MAX_RESPONSE_BYTES {
                 return Err(Error::ResponseTooLarge {
@@ -674,12 +756,49 @@ impl<T: Transport> Client<T> {
                 )));
             }
 
-            return decode_response(&response.body, raw_token);
+            let decoded = decode_response(&response.body, raw_token)?;
+            validate_bot_api_envelope(&decoded, response.status, raw_token)?;
+            return Ok(decoded);
         }
     }
 }
 
-/// Decodes a Telegram Bot API JSON response body, redacting `token` from any error message.
+/// Validates that a 2xx Telegram Bot API response is a JSON object with `"ok": true`.
+fn validate_bot_api_envelope(decoded: &Value, http_status: u16, token: &str) -> Result<(), Error> {
+    let Some(obj) = decoded.as_object() else {
+        return Err(Error::InvalidResponse(
+            "expected a JSON object response from Telegram".to_owned(),
+        ));
+    };
+    match obj.get("ok").and_then(Value::as_bool) {
+        Some(true) => Ok(()),
+        Some(false) => {
+            let status = obj
+                .get("error_code")
+                .and_then(Value::as_u64)
+                .and_then(|c| u16::try_from(c).ok())
+                .unwrap_or(http_status);
+            let description = obj.get("description").and_then(Value::as_str).map_or_else(
+                || "no description given".to_owned(),
+                |desc| sanitize_peer_description(desc, token),
+            );
+            let retry_after = obj
+                .get("parameters")
+                .and_then(|p| p.get("retry_after"))
+                .and_then(Value::as_u64);
+            Err(Error::Api {
+                status,
+                description,
+                retry_after,
+            })
+        }
+        None => Err(Error::InvalidResponse(
+            "Telegram response missing boolean `ok` field".to_owned(),
+        )),
+    }
+}
+
+/// Decodes a Telegram Bot API JSON response body without echoing raw untrusted body text in errors.
 ///
 /// PHP: `Telegram::decodeResponse()`.
 ///
@@ -687,19 +806,20 @@ impl<T: Transport> Client<T> {
 ///
 /// Returns [`Error::ResponseTooLarge`] if `body.len() > MAX_RESPONSE_BYTES`, or
 /// [`Error::InvalidResponse`] if `body` is not valid JSON.
-pub fn decode_response(body: &[u8], token: &str) -> Result<Value, Error> {
+pub fn decode_response(body: &[u8], _token: &str) -> Result<Value, Error> {
     if body.len() > MAX_RESPONSE_BYTES {
         return Err(Error::ResponseTooLarge {
             limit: MAX_RESPONSE_BYTES,
         });
     }
     serde_json::from_slice::<Value>(body)
-        .map_err(|err| Error::InvalidResponse(redact_token(&err.to_string(), token)))
+        .map_err(|_| Error::InvalidResponse("response body is not valid JSON".to_owned()))
 }
 
 /// Extracts the retry delay (in seconds) for a 429 response, matching PHP's `Telegram::retryAfter()`.
 ///
-/// Returns `None` if status is not 429 or `retry_after > MAX_RETRY_AFTER` (60 seconds).
+/// Returns `None` if status is not 429 or `retry_after` is a positive integer exceeding
+/// [`MAX_RETRY_AFTER`] (60 seconds), including arbitrarily large integers above `i64::MAX`/`u64::MAX`.
 /// Defaults to `1` second when `parameters.retry_after` is missing, non-integer, or negative.
 #[must_use]
 pub fn parse_retry_after(response: &HttpResponse) -> Option<u64> {
@@ -707,20 +827,33 @@ pub fn parse_retry_after(response: &HttpResponse) -> Option<u64> {
         return None;
     }
 
-    let retry_after = serde_json::from_slice::<Value>(&response.body)
-        .ok()
-        .and_then(|v| {
-            v.get("parameters")
-                .and_then(|p| p.get("retry_after"))
-                .and_then(Value::as_i64)
-        })
-        .and_then(|secs| u64::try_from(secs).ok())
-        .unwrap_or(1);
+    let parsed = serde_json::from_slice::<Value>(&response.body).ok();
+    let raw_delay = parsed
+        .as_ref()
+        .and_then(|v| v.get("parameters"))
+        .and_then(|p| p.get("retry_after"));
+
+    let retry_after = match raw_delay {
+        Some(Value::Number(n)) => {
+            if let Some(u) = n.as_u64() {
+                u
+            } else if n.as_i64().is_some_and(|i| i < 0) {
+                1
+            } else {
+                let f = n.as_f64()?;
+                if f > (MAX_RETRY_AFTER as f64) && f.fract() == 0.0 {
+                    return None;
+                }
+                1
+            }
+        }
+        _ => 1,
+    };
 
     (retry_after <= MAX_RETRY_AFTER).then_some(retry_after)
 }
 
-/// Parses a 4xx/5xx Telegram error response into [`Error::Api`], redacting `token`.
+/// Parses a 4xx/5xx Telegram error response into [`Error::Api`], sanitizing `description` fail-closed.
 #[must_use]
 pub fn parse_api_error(response: &HttpResponse, token: &str) -> Error {
     let parsed = serde_json::from_slice::<Value>(&response.body).ok();
@@ -730,14 +863,13 @@ pub fn parse_api_error(response: &HttpResponse, token: &str) -> Error {
         .and_then(Value::as_str)
         .map_or_else(
             || "no description given".to_owned(),
-            |desc| redact_token(desc, token),
+            |desc| sanitize_peer_description(desc, token),
         );
     let retry_after = parsed
         .as_ref()
         .and_then(|v| v.get("parameters"))
         .and_then(|p| p.get("retry_after"))
-        .and_then(Value::as_i64)
-        .and_then(|secs| u64::try_from(secs).ok());
+        .and_then(Value::as_u64);
 
     Error::Api {
         status: response.status,

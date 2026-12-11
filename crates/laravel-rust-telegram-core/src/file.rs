@@ -3,6 +3,7 @@
 //! PHP: `NotificationChannels\Telegram\TelegramFile` and `Traits\InteractsWithTelegramMedia`.
 
 use std::fs;
+use std::io::Read as _;
 use std::path::Path;
 use std::str::FromStr;
 
@@ -31,7 +32,7 @@ pub enum FileInput {
     },
     /// Explicit Telegram `file_id` (validated against `^[a-zA-Z0-9_-]+$`).
     FileId(String),
-    /// Explicit remote URL (validated as a URL).
+    /// Explicit remote URL (validated as a strict URL).
     Url(String),
     /// Explicit local filesystem path to read and upload via multipart.
     Path {
@@ -76,9 +77,23 @@ pub fn is_valid_file_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Validates a remote URL string, matching PHP's `filter_var($url, FILTER_VALIDATE_URL)` for HTTP(S)/standard URLs.
+/// Validates a remote URL string strictly, rejecting whitespace, control characters, and
+/// scheme-relative forms without `://` (matching PHP's `filter_var($url, FILTER_VALIDATE_URL)`).
 #[must_use]
 pub fn is_valid_url(value: &str) -> bool {
+    if value.is_empty()
+        || value
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
+        return false;
+    }
+    let Some((scheme, rest)) = value.split_once("://") else {
+        return false;
+    };
+    if scheme.is_empty() || rest.is_empty() {
+        return false;
+    }
     let Ok(parsed) = Url::parse(value) else {
         return false;
     };
@@ -89,7 +104,9 @@ pub fn is_valid_url(value: &str) -> bool {
 #[must_use]
 pub(crate) fn is_readable_file(path: &str) -> bool {
     let p = Path::new(path);
-    p.is_file() && fs::File::open(p).is_ok()
+    fs::File::open(p)
+        .and_then(|f| f.metadata())
+        .is_ok_and(|m| m.is_file())
 }
 
 /// Returns `true` if `value` should be treated as a remote URL or Telegram `file_id`.
@@ -101,10 +118,13 @@ pub(crate) fn is_remote_identifier(value: &str, filename: Option<&str>) -> bool 
     is_valid_url(value) || is_valid_file_id(value)
 }
 
-/// Reads a local file with an upper size guard of [`MAX_UPLOAD_BYTES`].
+/// Opens a local file once, verifies the open handle is a regular file, and reads at most
+/// [`MAX_UPLOAD_BYTES`] bytes (failing closed if more bytes are present).
 pub(crate) fn read_upload_file(path: &str) -> Result<Vec<u8>, Error> {
-    let p = Path::new(path);
-    let meta = fs::metadata(p).map_err(|_| Error::FileAccessFailed(path.to_owned()))?;
+    let file = fs::File::open(Path::new(path)).map_err(|_| Error::FileAccessFailed(path.to_owned()))?;
+    let meta = file
+        .metadata()
+        .map_err(|_| Error::FileAccessFailed(path.to_owned()))?;
     if !meta.is_file() {
         return Err(Error::InvalidFileIdentifier(path.to_owned()));
     }
@@ -113,7 +133,18 @@ pub(crate) fn read_upload_file(path: &str) -> Result<Vec<u8>, Error> {
             "{path} exceeds the {MAX_UPLOAD_BYTES}-byte upload limit"
         )));
     }
-    fs::read(p).map_err(|_| Error::FileAccessFailed(path.to_owned()))
+
+    let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0).min(64 * 1024));
+    let mut bounded = file.take(MAX_UPLOAD_BYTES.saturating_add(1));
+    bounded
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::FileAccessFailed(path.to_owned()))?;
+    if (bytes.len() as u64) > MAX_UPLOAD_BYTES {
+        return Err(Error::FileAccessFailed(format!(
+            "{path} exceeds the {MAX_UPLOAD_BYTES}-byte upload limit"
+        )));
+    }
+    Ok(bytes)
 }
 
 /// Resolved representation of a file/media attachment: either remote string or multipart bytes.

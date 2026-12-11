@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::error::Error;
@@ -13,8 +13,15 @@ use crate::types::{ChatId, InlineButton, KeyboardButton, ParseModeInput, Payload
 
 /// Shared fields embedded in every Telegram message builder.
 ///
+/// Raw per-message bot tokens (`token`) are intentionally skipped during serialization so they
+/// can never leak into `laravel::notification::fake()` assertion summaries. Instead, serializing
+/// a message with an inline raw token sets `token_omitted_on_serialize = true` so a deserialized
+/// (queued) delivery fails closed rather than silently sending with the default bot. Use
+/// [`TelegramMessage::bot`](crate::TelegramMessage::bot) with named bots configured in `TelegramConfig` for multi-bot
+/// queued notifications.
+///
 /// PHP: `NotificationChannels\Telegram\Traits\HasSharedLogic`.
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq)]
 pub struct SharedFields {
     /// Bot API parameters accumulated on this message.
     pub(crate) payload: Payload,
@@ -28,10 +35,69 @@ pub struct SharedFields {
     pub(crate) reply_markup: Map<String, Value>,
     /// Optional `force_reply` flag applied only to `inline_keyboard` / `keyboard` markups.
     pub(crate) force_reply: Option<bool>,
-    /// Optional per-message bot token override (redacted in `Debug`).
+    /// Optional per-message raw bot token override (never serialized, redacted in `Debug`).
     pub(crate) token: Option<BotToken>,
+    /// Set to `true` if a raw per-message token was stripped when serializing this message.
+    pub(crate) token_omitted_on_serialize: bool,
+    /// Optional named bot profile configured in `TelegramConfig` (safe to serialize for queues).
+    pub(crate) bot_name: Option<String>,
     /// Optional send condition (`None` defaults to `true`).
     pub(crate) send_condition: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SerializedSharedFields {
+    payload: Payload,
+    keyboards: Vec<KeyboardButton>,
+    buttons: Vec<InlineButton>,
+    ephemeral_parameters: Map<String, Value>,
+    reply_markup: Map<String, Value>,
+    force_reply: Option<bool>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    token_redacted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bot_name: Option<String>,
+    send_condition: Option<bool>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+impl Serialize for SharedFields {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let repr = SerializedSharedFields {
+            payload: self.payload.clone(),
+            keyboards: self.keyboards.clone(),
+            buttons: self.buttons.clone(),
+            ephemeral_parameters: self.ephemeral_parameters.clone(),
+            reply_markup: self.reply_markup.clone(),
+            force_reply: self.force_reply,
+            token_redacted: self.token.is_some() || self.token_omitted_on_serialize,
+            bot_name: self.bot_name.clone(),
+            send_condition: self.send_condition,
+        };
+        repr.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for SharedFields {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let repr = SerializedSharedFields::deserialize(deserializer)?;
+        Ok(Self {
+            payload: repr.payload,
+            keyboards: repr.keyboards,
+            buttons: repr.buttons,
+            ephemeral_parameters: repr.ephemeral_parameters,
+            reply_markup: repr.reply_markup,
+            force_reply: repr.force_reply,
+            token: None,
+            token_omitted_on_serialize: repr.token_redacted,
+            bot_name: repr.bot_name,
+            send_condition: repr.send_condition,
+        })
+    }
 }
 
 impl fmt::Debug for SharedFields {
@@ -42,6 +108,8 @@ impl fmt::Debug for SharedFields {
             .field("buttons_len", &self.buttons.len())
             .field("force_reply", &self.force_reply)
             .field("has_token", &self.token.is_some())
+            .field("token_omitted_on_serialize", &self.token_omitted_on_serialize)
+            .field("bot_name", &self.bot_name)
             .field("send_condition", &self.send_condition)
             .finish()
     }
@@ -54,13 +122,13 @@ impl SharedFields {
             .insert("chat_id".to_owned(), chat_id.into().to_json_value());
     }
 
-    /// Returns `true` when `chat_id` has not been set.
+    /// Returns `true` when `chat_id` is absent or explicitly `null`, matching PHP `isset()`.
     #[must_use]
     pub fn to_not_given(&self) -> bool {
-        !self.payload.contains_key("chat_id")
+        !matches!(self.payload.get("chat_id"), Some(v) if !v.is_null())
     }
 
-    /// Returns the configured `chat_id` if present.
+    /// Returns the configured `chat_id` if present and non-null.
     #[must_use]
     pub fn chat_id(&self) -> Option<ChatId> {
         match self.payload.get("chat_id") {
@@ -172,25 +240,39 @@ impl SharedFields {
         Ok(())
     }
 
-    /// Sets a per-message bot token override.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::MissingToken`] or [`Error::InvalidToken`] if the token is invalid.
+    /// Sets a per-message raw bot token override.
     pub fn set_token(&mut self, token: BotToken) {
         self.token = Some(token);
+        self.token_omitted_on_serialize = false;
     }
 
-    /// Returns `true` if a per-message token override is configured.
+    /// Sets a named bot profile to resolve from `TelegramConfig`.
+    pub fn set_bot_name(&mut self, name: impl Into<String>) {
+        self.bot_name = Some(name.into());
+    }
+
+    /// Returns `true` if a per-message token override is set.
     #[must_use]
     pub const fn has_token(&self) -> bool {
         self.token.is_some()
     }
 
-    /// Returns the per-message token override, if any.
+    /// Returns `true` if a per-message raw token was stripped by serialization (such as queueing).
+    #[must_use]
+    pub const fn token_was_omitted_on_serialize(&self) -> bool {
+        self.token_omitted_on_serialize && self.token.is_none()
+    }
+
+    /// Returns the per-message raw token override, if any.
     #[must_use]
     pub const fn token(&self) -> Option<&BotToken> {
         self.token.as_ref()
+    }
+
+    /// Returns the named bot profile, if set.
+    #[must_use]
+    pub fn bot_name(&self) -> Option<&str> {
+        self.bot_name.as_deref()
     }
 
     /// Merges arbitrary options into the payload.
@@ -237,7 +319,7 @@ macro_rules! impl_shared_methods {
                 self
             }
 
-            /// Returns `true` if no recipient `chat_id` has been set on this message.
+            /// Returns `true` if no non-null recipient `chat_id` has been set on this message.
             ///
             /// PHP: `HasSharedLogic::toNotGiven()`.
             #[must_use]
@@ -516,7 +598,11 @@ macro_rules! impl_shared_methods {
                 self
             }
 
-            /// Overrides the default bot token for this message only.
+            /// Overrides the default bot token for this message only (synchronous/direct sends).
+            ///
+            /// Raw tokens are never serialized so they cannot leak into notification fakes. For
+            /// queued multi-bot notifications, configure a named bot in `TelegramConfig` and select
+            /// it with [`bot`](Self::bot).
             ///
             /// PHP: `HasSharedLogic::token()`.
             ///
@@ -537,7 +623,14 @@ macro_rules! impl_shared_methods {
                 self
             }
 
-            /// Returns `true` if a per-message bot token override is set.
+            /// Selects a named bot configured in `TelegramConfig` (safe for queued notifications).
+            #[must_use]
+            pub fn bot(mut self, name: impl Into<String>) -> Self {
+                self.$field.set_bot_name(name);
+                self
+            }
+
+            /// Returns `true` if a per-message raw bot token override is set.
             ///
             /// PHP: `HasSharedLogic::hasToken()`.
             #[must_use]
@@ -545,10 +638,22 @@ macro_rules! impl_shared_methods {
                 self.$field.has_token()
             }
 
+            /// Returns `true` if a raw token override was stripped during serialization.
+            #[must_use]
+            pub const fn token_was_omitted_on_serialize(&self) -> bool {
+                self.$field.token_was_omitted_on_serialize()
+            }
+
             /// Returns the per-message bot token override, if any.
             #[must_use]
             pub const fn token_override(&self) -> Option<&$crate::secret::BotToken> {
                 self.$field.token()
+            }
+
+            /// Returns the named bot profile, if set.
+            #[must_use]
+            pub fn bot_name(&self) -> Option<&str> {
+                self.$field.bot_name()
             }
 
             /// Merges arbitrary Bot API parameters into this message's payload.

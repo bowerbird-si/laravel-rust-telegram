@@ -93,7 +93,7 @@ impl TelegramEnvelope {
         }
     }
 
-    /// Returns the per-message bot token override, if any.
+    /// Returns the per-message raw bot token override, if any.
     #[must_use]
     pub const fn token_override(&self) -> Option<&BotToken> {
         match self {
@@ -110,9 +110,43 @@ impl TelegramEnvelope {
         }
     }
 
+    /// Returns `true` if a raw token override was stripped during serialization (such as queueing).
+    #[must_use]
+    pub const fn token_was_omitted_on_serialize(&self) -> bool {
+        match self {
+            Self::Message(m) => m.token_was_omitted_on_serialize(),
+            Self::File(m) => m.token_was_omitted_on_serialize(),
+            Self::Location(m) => m.token_was_omitted_on_serialize(),
+            Self::Venue(m) => m.token_was_omitted_on_serialize(),
+            Self::Contact(m) => m.token_was_omitted_on_serialize(),
+            Self::Poll(m) => m.token_was_omitted_on_serialize(),
+            Self::Dice(m) => m.token_was_omitted_on_serialize(),
+            Self::MediaGroup(m) => m.token_was_omitted_on_serialize(),
+            Self::RichMessage(m) => m.token_was_omitted_on_serialize(),
+            Self::RichMessageDraft(m) => m.token_was_omitted_on_serialize(),
+        }
+    }
+
+    /// Returns the named bot profile configured on this message, if any.
+    #[must_use]
+    pub fn bot_name(&self) -> Option<&str> {
+        match self {
+            Self::Message(m) => m.bot_name(),
+            Self::File(m) => m.bot_name(),
+            Self::Location(m) => m.bot_name(),
+            Self::Venue(m) => m.bot_name(),
+            Self::Contact(m) => m.bot_name(),
+            Self::Poll(m) => m.bot_name(),
+            Self::Dice(m) => m.bot_name(),
+            Self::MediaGroup(m) => m.bot_name(),
+            Self::RichMessage(m) => m.bot_name(),
+            Self::RichMessageDraft(m) => m.bot_name(),
+        }
+    }
+
     /// Returns the Bot API payload map for diagnostics and failure events.
     ///
-    /// Never includes any bot token.
+    /// Never includes the dedicated per-message token override field.
     #[must_use]
     pub fn to_payload(&self) -> Payload {
         match self {
@@ -146,16 +180,20 @@ impl TelegramEnvelope {
         }
     }
 
-    /// Validates invariants that can fail before sending (such as missing `draft_id`).
+    /// Validates send-time invariants (draft ID presence and non-zero value, and stripped tokens).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::RichMessageDraftIdNotProvided`] for a draft without `draft_id`.
+    /// Returns [`Error::RichMessageDraftIdNotProvided`], [`Error::InvalidRichMessageDraftId`],
+    /// or [`Error::InvalidToken`] when a raw per-message token was lost across serialization.
     pub fn validate(&self) -> Result<(), Error> {
-        if let Self::RichMessageDraft(draft) = self
-            && draft.get_draft_id().is_none()
-        {
-            return Err(Error::RichMessageDraftIdNotProvided);
+        if self.token_was_omitted_on_serialize() {
+            return Err(Error::InvalidToken(
+                "per-message raw token overrides cannot be serialized for queued delivery; configure a named bot instead",
+            ));
+        }
+        if let Self::RichMessageDraft(draft) = self {
+            let _ = draft.checked_draft_payload()?;
         }
         Ok(())
     }

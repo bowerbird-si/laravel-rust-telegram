@@ -60,10 +60,13 @@ pub use message::TelegramMessage;
 pub use rich_message::{
     BlockquoteContent, RichListItem, RichText, TelegramRichMessage, TelegramRichMessageDraft,
 };
-pub use secret::{BotToken, REDACTED, redact_bot_path_segments, redact_token};
+pub use secret::{
+    BotToken, REDACTED, WITHHELD_DESCRIPTION, redact_bot_path_segments, redact_token,
+    sanitize_peer_description, sanitize_transport_message,
+};
 pub use shared::SharedFields;
 pub use transport::{
-    HttpRequest, HttpResponse, NoopSleeper, SleepFuture, Sleeper, Transport, TransportError,
+    HttpRequest, HttpResponse, NoopSleeper, SleepFuture, Sleeper, StdSleeper, Transport, TransportError,
 };
 pub use types::{
     ChatId, Coordinate, FileType, HorizontalAccuracy, InlineButton, InlineButtonKind, InlineButtonStyle,

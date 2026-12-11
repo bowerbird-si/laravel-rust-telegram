@@ -487,3 +487,205 @@ async fn transport_rejects_redirects_and_oversized_responses() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn laravel_notification_fake_never_discloses_per_message_token() {
+    let app = base_app(&[]).try_create().unwrap();
+    app.boot().await.unwrap();
+
+    app.scope(async || {
+        let notif_fake = laravel::notification::fake();
+        let secret = "999999:SYNTHETIC-NEVER-PRINT-ME";
+        notification::to(&RoutedUser(12345))
+            .send(EnvelopeNotif(
+                TelegramMessage::create("Secret test")
+                    .token(secret)
+                    .unwrap()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+
+        let fake_dbg = format!("{notif_fake:?}");
+        assert!(
+            !fake_dbg.contains(secret),
+            "NotificationFake Debug leaked token: {fake_dbg}"
+        );
+        assert!(
+            !fake_dbg.contains("SYNTHETIC-NEVER-PRINT-ME"),
+            "NotificationFake Debug leaked token: {fake_dbg}"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn named_bots_blank_primary_fallback_and_transport_origin_enforcement() {
+    let (base_uri, server) = spawn_mock_server().await;
+    let (redirect_uri, redirect_server) = spawn_mock_server().await;
+
+    // Blank TELEGRAM_BOT_TOKEN falls back to TELEGRAM_TOKEN and boots in production.
+    let app = Application::configure()
+        .with_providers(|p| {
+            p.add(TelegramServiceProvider::new());
+        })
+        .with_config(|config, _env| {
+            config
+                .section_mut::<TelegramConfig>()
+                .bot("billing", OVERRIDE_TOKEN);
+        })
+        .with_envs([
+            ("APP_ENV", "production"),
+            ("TELEGRAM_BOT_TOKEN", "   "),
+            ("TELEGRAM_TOKEN", SYNTHETIC_TOKEN),
+            ("TELEGRAM_BASE_URI", &base_uri),
+        ])
+        .try_create()
+        .unwrap();
+    app.boot().await.unwrap();
+
+    app.scope(async || {
+        let tg = (*laravel::resolve::<Telegram>().await.unwrap()).clone();
+        // Named bot send works even after JSON serialization round-trip (queued path).
+        let env: TelegramEnvelope = TelegramMessage::create("Bill").to(12345).bot("billing").into();
+        let queued_roundtrip: TelegramEnvelope =
+            serde_json::from_str(&serde_json::to_string(&env).unwrap()).unwrap();
+        tg.send(queued_roundtrip).await.unwrap();
+
+        let reqs = server.requests();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].bot_segment, format!("bot{OVERRIDE_TOKEN}"));
+
+        // Direct TelegramTransport::send rejects mismatched origin / non-loopback plain HTTP.
+        let cfg = laravel::config().section::<TelegramConfig>().clone();
+        let ep = cfg.endpoint().unwrap();
+        let transport = laravel_rust_telegram::TelegramTransport::new(&cfg, &ep).unwrap();
+        let bad_req = laravel_rust_telegram::HttpRequest {
+            url: format!("{redirect_uri}/bot{SYNTHETIC_TOKEN}/sendMessage"),
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let err = laravel_rust_telegram::Transport::send(&transport, bad_req)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("configured Telegram endpoint"), "{err}");
+        assert!(redirect_server.requests().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn redirect_with_location_header_does_not_hit_target_server() {
+    let (target_uri, target_state) = spawn_mock_server().await;
+    let location = format!("{target_uri}/botLEAK/sendMessage");
+
+    let redirect_app = Router::new().route(
+        "/{bot_segment}/{method}",
+        post(move || {
+            let loc = location.clone();
+            async move { (StatusCode::FOUND, [("location", loc)], Vec::<u8>::new()) }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, redirect_app).await;
+    });
+
+    let app = base_app(&[
+        ("TELEGRAM_BOT_TOKEN", SYNTHETIC_TOKEN),
+        ("TELEGRAM_BASE_URI", &format!("http://{addr}")),
+    ])
+    .try_create()
+    .unwrap();
+    app.boot().await.unwrap();
+
+    app.scope(async || {
+        let tg = (*laravel::resolve::<Telegram>().await.unwrap()).clone();
+        let err = tg.send(TelegramMessage::create("Hi").to(1)).await.unwrap_err();
+        assert!(err.to_string().contains("302"), "{err}");
+        assert!(target_state.requests().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn draft_skip_failure_event_empty_chat_and_fake_shapes_match_contract() {
+    let (base_uri, server) = spawn_mock_server().await;
+    let app = base_app(&[
+        ("TELEGRAM_BOT_TOKEN", SYNTHETIC_TOKEN),
+        ("TELEGRAM_BASE_URI", &base_uri),
+    ])
+    .try_create()
+    .unwrap();
+    app.boot().await.unwrap();
+
+    app.scope(async || {
+        let events = event_fake();
+
+        // Draft without draft_id skipped when send_when(false) or unaddressed FromMessage
+        notification::to(&RoutedUser(12345))
+            .send(EnvelopeNotif(
+                TelegramRichMessageDraft::create("Skip").send_when(false).into(),
+            ))
+            .await
+            .unwrap();
+        notification::to(&UnroutedUser)
+            .send(EnvelopeNotif(TelegramRichMessageDraft::create("NoChat").into()))
+            .await
+            .unwrap();
+        assert!(events.dispatched::<NotificationFailed>().is_empty());
+
+        // Addressed draft without draft_id fails AND dispatches NotificationFailed
+        let err = notification::to(&RoutedUser(12345))
+            .send(EnvelopeNotif(TelegramRichMessageDraft::create("Missing").into()))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("draftId"), "{err}");
+        assert_eq!(events.dispatched::<NotificationFailed>().len(), 1);
+
+        // HTTP 200 with ok:false fails and dispatches NotificationFailed
+        server.push_response(
+            StatusCode::OK,
+            br#"{"ok":false,"error_code":400,"description":"Bad Request: chat_id is empty"}"#.to_vec(),
+        );
+        let err = notification::to(&UnroutedUser)
+            .send(EnvelopeNotif(TelegramMessage::create("Empty chat").to("").into()))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("400"), "{err}");
+        assert_eq!(server.requests().len(), 1);
+        assert_eq!(events.dispatched::<NotificationFailed>().len(), 2);
+
+        // Fake returns result: true for drafts and preserves retry_after on rate_limited
+        let fake = testing::fake().await.unwrap();
+        let tg = (*laravel::resolve::<Telegram>().await.unwrap()).clone();
+        let draft_out = tg
+            .send(
+                TelegramRichMessageDraft::create("Stream")
+                    .to(12345)
+                    .draft_id(1)
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(draft_out.as_single().unwrap()["result"], json!(true));
+
+        fake.fail_next(testing::Failure::rate_limited(25));
+        let err = notification::to(&RoutedUser(12345))
+            .send(EnvelopeNotif(TelegramMessage::create("Limited").into()))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("429"), "{err}");
+        let failed = events.dispatched::<NotificationFailed>();
+        assert!(matches!(
+            failed.last().unwrap().error,
+            laravel_rust_telegram::Error::Api {
+                status: 429,
+                retry_after: Some(25),
+                ..
+            }
+        ));
+    })
+    .await;
+}

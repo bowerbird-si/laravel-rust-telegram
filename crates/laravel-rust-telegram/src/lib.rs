@@ -16,12 +16,13 @@
 //! # Configuration
 //!
 //! Set `TELEGRAM_BOT_TOKEN` (never logged, never shown in `Debug` or error strings). See
-//! [`TelegramConfig`] for base URI and timeout settings.
+//! [`TelegramConfig`] for named bots, base URI, and timeout settings.
 //!
 //! # Testing
 //!
-//! [`testing::fake`] intercepts all Telegram sends in `APP_ENV=testing` without a bot token or
-//! network calls.
+//! [`testing::fake`] intercepts [`TelegramChannel`] and [`Telegram`] service calls in
+//! `APP_ENV=testing` without a bot token or network calls. Direct calls on [`Telegram::client`]
+//! still use the configured HTTP client.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
@@ -42,12 +43,13 @@ pub use laravel_rust_telegram_core::{
     HttpRequest, HttpResponse, InlineButton, InlineButtonKind, InlineButtonStyle, KeyboardButton,
     MAX_RATE_LIMIT_RETRIES, MAX_RESPONSE_BYTES, MAX_RETRY_AFTER, MAX_UPLOAD_BYTES, MultipartPart,
     MultipartValue, NoopSleeper, ParseMode, ParseModeInput, Payload, PollChoice, REDACTED, RichListItem,
-    RichText, SendOutput, SharedFields, SleepFuture, Sleeper, TelegramContact, TelegramDice,
+    RichText, SendOutput, SharedFields, SleepFuture, Sleeper, StdSleeper, TelegramContact, TelegramDice,
     TelegramEnvelope, TelegramFile, TelegramLocation, TelegramMediaGroup, TelegramMessage, TelegramPoll,
     TelegramRichMessage, TelegramRichMessageDraft, TelegramUpdates, TelegramVenue, Transport, TransportError,
-    decode_response, encode_form_params, encode_multipart, is_loopback_endpoint, is_valid_file_id,
-    is_valid_url, parse_api_error, parse_retry_after, payload_to_multipart, redact_bot_path_segments,
-    redact_token, validate_method_name,
+    WITHHELD_DESCRIPTION, decode_response, encode_form_params, encode_multipart, is_loopback_endpoint,
+    is_valid_file_id, is_valid_url, parse_api_error, parse_retry_after, payload_to_multipart,
+    redact_bot_path_segments, redact_token, sanitize_peer_description, sanitize_transport_message,
+    validate_method_name,
 };
 pub use provider::TelegramServiceProvider;
 pub use service::{Telegram, TelegramClient};

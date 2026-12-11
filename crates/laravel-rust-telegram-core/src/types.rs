@@ -642,7 +642,7 @@ pub fn payload_to_multipart(payload: &Payload) -> Vec<MultipartPart> {
     let mut parts = Vec::with_capacity(payload.len());
     for (name, value) in payload {
         let text = match value {
-            Value::Null => continue,
+            Value::Null => String::new(),
             Value::Bool(b) => {
                 if *b {
                     "1".to_owned()

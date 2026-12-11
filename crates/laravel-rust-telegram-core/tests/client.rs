@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use laravel_rust_telegram_core::{
     BotToken, Client, Endpoint, Error, HttpRequest, HttpResponse, MAX_RESPONSE_BYTES, MultipartPart, Payload,
-    TelegramEnvelope, TelegramFile, TelegramMessage, Transport, TransportError, is_loopback_endpoint,
-    redact_token, validate_method_name,
+    TelegramEnvelope, TelegramFile, TelegramMessage, TelegramRichMessageDraft, Transport, TransportError,
+    WITHHELD_DESCRIPTION, is_loopback_endpoint, is_valid_url, parse_retry_after, redact_token,
+    validate_method_name,
 };
 use serde_json::json;
 
@@ -239,4 +240,194 @@ fn redact_token_handles_edge_cases() {
     let mut payload = Payload::new();
     payload.insert("k".to_owned(), json!("v"));
     assert_eq!(payload["k"], "v");
+}
+
+#[test]
+fn endpoint_and_client_debug_hide_custom_paths_and_reject_bot_segments() {
+    let ep = Endpoint::parse("https://proxy.example.com:8443/secret/prefix///").unwrap();
+    assert_eq!(ep.as_str(), "https://proxy.example.com:8443/secret/prefix");
+    let ep_dbg = format!("{ep:?}");
+    assert!(ep_dbg.contains("https://proxy.example.com:8443"), "{ep_dbg}");
+    assert!(
+        !ep_dbg.contains("secret"),
+        "Endpoint Debug leaked custom path: {ep_dbg}"
+    );
+
+    let client = Client::new(None, ScriptedTransport::ok(200, b"{}".to_vec())).with_endpoint(ep);
+    let client_dbg = format!("{client:?}");
+    assert!(
+        !client_dbg.contains("secret"),
+        "Client Debug leaked custom path: {client_dbg}"
+    );
+
+    for bad in [
+        "https://api.telegram.org/bot123456:SECRET",
+        "https://api.telegram.org/BOT123:SECRET/sub",
+        "https://api.telegram.org ",
+        "https:api.telegram.org",
+    ] {
+        assert!(
+            Endpoint::parse(bad).is_err(),
+            "expected Endpoint::parse to reject `{bad}`"
+        );
+    }
+
+    assert!(!is_valid_url("https:example.com"));
+    assert!(!is_valid_url("https://example.com/a b"));
+    assert!(!is_valid_url("https://example.com/a "));
+    assert!(is_valid_url("https://example.com/a%20b"));
+}
+
+#[tokio::test]
+async fn http_200_ok_false_and_non_object_json_return_errors() {
+    let token = BotToken::new("123456:SYNTHETIC-TEST-TOKEN").unwrap();
+
+    let ok_false = Client::new(
+        Some(token.clone()),
+        ScriptedTransport::ok(
+            200,
+            br#"{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}"#.to_vec(),
+        ),
+    );
+    let err = ok_false.send_message(&Payload::new()).await.unwrap_err();
+    assert!(matches!(err, Error::Api { status: 400, .. }), "{err:?}");
+
+    let scalar = Client::new(Some(token), ScriptedTransport::ok(200, b"123".to_vec()));
+    let err = scalar.send_message(&Payload::new()).await.unwrap_err();
+    assert!(matches!(err, Error::InvalidResponse(_)), "{err:?}");
+}
+
+#[test]
+fn oversized_retry_after_fails_fast_instead_of_defaulting_to_one() {
+    for body in [
+        br#"{"ok":false,"parameters":{"retry_after":10000000000000000000}}"#.as_slice(),
+        br#"{"ok":false,"parameters":{"retry_after":99999999999999999999999999}}"#.as_slice(),
+    ] {
+        let resp = HttpResponse {
+            status: 429,
+            headers: Vec::new(),
+            body: body.to_vec(),
+        };
+        assert_eq!(parse_retry_after(&resp), None);
+    }
+}
+
+#[tokio::test]
+async fn peer_error_with_partial_or_encoded_token_is_withheld() {
+    let secret = "123456:SYNTHETIC-SECRET-TOKEN";
+    let token = BotToken::new(secret).unwrap();
+
+    for desc in [
+        "failed on SYNTHETIC-SECRET-TOKEN",
+        "failed on 123456:%53YNTHETIC-SECRET-TOKEN",
+        "other 987654:ANOTHER-BOT-TOKEN-XYZ",
+    ] {
+        let body = format!(r#"{{"ok":false,"description":"{desc}"}}"#);
+        let client = Client::new(Some(token.clone()), ScriptedTransport::ok(400, body.into_bytes()));
+        let err = client.send_message(&Payload::new()).await.unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains(WITHHELD_DESCRIPTION), "{text}");
+        assert!(!text.contains("SYNTHETIC-SECRET-TOKEN"), "{text}");
+        assert!(!text.contains("ANOTHER-BOT-TOKEN"), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn serialized_envelope_strips_raw_token_and_fails_closed() {
+    let secret = "123456:SYNTHETIC-SECRET-TOKEN";
+    let envelope: TelegramEnvelope = TelegramMessage::create("Hi")
+        .to(12345)
+        .token(secret)
+        .unwrap()
+        .into();
+    let serialized = serde_json::to_string(&envelope).unwrap();
+    assert!(!serialized.contains(secret), "token leaked in JSON: {serialized}");
+    assert!(!serialized.contains("SYNTHETIC-SECRET-TOKEN"));
+
+    let roundtripped: TelegramEnvelope = serde_json::from_str(&serialized).unwrap();
+    assert!(roundtripped.token_was_omitted_on_serialize());
+    let client = Client::new(
+        Some(BotToken::new("111111:DEFAULT-TOKEN").unwrap()),
+        ScriptedTransport::ok(200, br#"{"ok":true}"#.to_vec()),
+    );
+    let err = client.send(&roundtripped).await.unwrap_err();
+    assert!(matches!(err, Error::InvalidToken(_)), "{err:?}");
+}
+
+#[test]
+fn zero_draft_id_from_options_or_deserialization_and_getters_match_contract() {
+    let msg = TelegramMessage::create("hello");
+    assert_eq!(msg.get_payload_value("text"), Some(&json!("hello")));
+
+    let mut opts = Payload::new();
+    opts.insert("chat_id".to_owned(), serde_json::Value::Null);
+    let msg_null = TelegramMessage::create("hello").options(opts);
+    assert!(msg_null.to_not_given());
+
+    let mut bad_draft_opts = Payload::new();
+    bad_draft_opts.insert("draft_id".to_owned(), json!(0));
+    let bad_draft = TelegramRichMessageDraft::create("Hi")
+        .to(12345)
+        .map_rich_message(|m| m.options(bad_draft_opts));
+    assert!(matches!(
+        bad_draft.checked_draft_payload(),
+        Err(Error::InvalidRichMessageDraftId(0))
+    ));
+    let env = TelegramEnvelope::from(bad_draft);
+    assert!(matches!(env.validate(), Err(Error::InvalidRichMessageDraftId(0))));
+}
+
+#[tokio::test]
+async fn concurrent_sends_preserve_per_message_token_overrides() {
+    #[derive(Clone, Default)]
+    struct RecordingTransport {
+        urls: Arc<Mutex<Vec<String>>>,
+    }
+    impl Transport for RecordingTransport {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+            tokio::task::yield_now().await;
+            self.urls.lock().unwrap().push(request.url);
+            Ok(HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: br#"{"ok":true}"#.to_vec(),
+            })
+        }
+    }
+
+    let transport = RecordingTransport::default();
+    let client = Arc::new(Client::new(
+        Some(BotToken::new("111111:DEFAULT-TOKEN").unwrap()),
+        transport.clone(),
+    ));
+
+    let m1 = TelegramEnvelope::from(
+        TelegramMessage::create("A")
+            .to(1)
+            .token("222222:BOT-ALPHA")
+            .unwrap(),
+    );
+    let m2 = TelegramEnvelope::from(
+        TelegramMessage::create("B")
+            .to(2)
+            .token("333333:BOT-BETA")
+            .unwrap(),
+    );
+    let m3 = TelegramEnvelope::from(TelegramMessage::create("C").to(3));
+
+    let (r1, r2, r3) = tokio::join!(client.send(&m1), client.send(&m2), client.send(&m3));
+    r1.unwrap();
+    r2.unwrap();
+    r3.unwrap();
+
+    let urls = transport.urls.lock().unwrap();
+    assert!(
+        urls.iter()
+            .any(|u| u.contains("/bot222222:BOT-ALPHA/sendMessage"))
+    );
+    assert!(urls.iter().any(|u| u.contains("/bot333333:BOT-BETA/sendMessage")));
+    assert!(
+        urls.iter()
+            .any(|u| u.contains("/bot111111:DEFAULT-TOKEN/sendMessage"))
+    );
 }

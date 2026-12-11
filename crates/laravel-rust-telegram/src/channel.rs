@@ -11,6 +11,10 @@ use crate::service::Telegram;
 
 /// Where a notifiable receives [`TelegramChannel`] notifications.
 ///
+/// Return `Some(TelegramRoute::FromMessage)` from [`Receives::route`] when a notifiable has no
+/// stored chat ID but notifications may still address a chat explicitly with `.to(chat_id)`.
+/// Returning `None` skips the channel before the notification message is built.
+///
 /// PHP: `routeNotificationFor('telegram')` returning an `int|string` chat ID, or routing from the
 /// message's own `to(...)` call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,7 +23,7 @@ use crate::service::Telegram;
 pub enum TelegramRoute {
     /// A specific Telegram numeric chat ID or `@channelusername`.
     Chat(ChatId),
-    /// Use the `chat_id` already set on the message with `.to(...)`.
+    /// Use the `chat_id` already set on the message with `.to(...)` (skips if unset).
     FromMessage,
 }
 
@@ -99,16 +103,17 @@ impl Receives<TelegramChannel> for TelegramChat {
 /// PHP: `Illuminate\Notifications\Events\NotificationFailed` dispatched by `TelegramChannel::send()`
 /// with `['to' => ..., 'request' => ..., 'exception' => ...]`.
 ///
-/// Bot tokens are never present in `payload` or `error`.
+/// `request` excludes the dedicated per-message token override field (it preserves caller-supplied
+/// message parameters), and `error` has bot tokens redacted.
 #[derive(Debug, Clone, Event)]
 pub struct NotificationFailed {
     /// The resolved Telegram chat ID, if one was set.
     pub to: Option<ChatId>,
     /// The Telegram Bot API method that failed (for example `"sendMessage"`).
     pub method: String,
-    /// The Bot API request payload map (never contains bot tokens).
+    /// The Bot API request payload map (excludes the dedicated per-message token override field).
     pub request: Payload,
-    /// The redacted error returned by the Telegram client.
+    /// The sanitized error returned by the Telegram client.
     pub error: Error,
 }
 
@@ -125,8 +130,9 @@ impl NotificationFailed {
 /// PHP: `NotificationChannels\Telegram\TelegramChannel`.
 ///
 /// Skips sending when `message.can_send()` is `false` or when neither the message nor the route
-/// provides a recipient `chat_id`. On failure, dispatches [`NotificationFailed`] and returns the
-/// error, matching PHP's dispatch-and-rethrow contract.
+/// provides a recipient `chat_id`. On failure (including send-time validation such as a missing
+/// draft ID), dispatches [`NotificationFailed`] and returns the error, matching PHP's
+/// dispatch-and-rethrow contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TelegramChannel;
 
@@ -149,11 +155,6 @@ impl TelegramChannel {
             },
         };
 
-        if let ChatId::Username(s) = &recipient
-            && s.is_empty()
-        {
-            return Ok(());
-        }
         let envelope = message.with_chat_id(recipient.clone());
         let telegram = laravel::resolve::<Telegram>().await?;
 
@@ -171,11 +172,5 @@ impl TelegramChannel {
                 Err(error.into())
             }
         }
-    }
-
-    /// Validates message invariants before queuing or sending (for example missing `draft_id`).
-    fn check(message: &TelegramEnvelope) -> laravel::Result<()> {
-        message.validate()?;
-        Ok(())
     }
 }

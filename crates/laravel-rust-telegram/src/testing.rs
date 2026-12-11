@@ -17,17 +17,20 @@ use crate::service::Telegram;
 
 /// A recorded message captured by [`TelegramFake`].
 ///
-/// Never exposes any bot token; records only whether a per-message token override was present.
+/// Never exposes any bot token; records only whether a per-message token override or named bot
+/// profile was selected.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SentMessage {
     /// Telegram Bot API method that would have been called (for example `"sendMessage"`).
     pub method: String,
     /// Target chat ID, if present.
     pub chat_id: Option<ChatId>,
-    /// Payload map produced by the builder (never contains bot tokens).
+    /// Payload map produced by the builder (excludes the dedicated per-message token override).
     pub payload: Payload,
-    /// Whether the message carried a per-message token override.
+    /// Whether the message carried a per-message raw token override.
     pub used_token_override: bool,
+    /// Named bot profile selected via `.bot(name)`, if any.
+    pub bot_name: Option<String>,
     /// For chunked `TelegramMessage`s, the individual text chunks that would have been sent.
     pub chunks: Option<Vec<String>>,
 }
@@ -42,6 +45,8 @@ pub enum Failure {
         status: u16,
         /// Error description text.
         description: String,
+        /// Optional `retry_after` seconds (populated on 429 rate limits).
+        retry_after: Option<u64>,
     },
     /// Simulates a transport/network failure.
     Communication(String),
@@ -54,6 +59,7 @@ impl Failure {
         Self::Api {
             status: 400,
             description: "Bad Request: chat not found".to_owned(),
+            retry_after: None,
         }
     }
 
@@ -63,24 +69,30 @@ impl Failure {
         Self::Api {
             status: 403,
             description: "Forbidden: bot was blocked by the user".to_owned(),
+            retry_after: None,
         }
     }
 
-    /// Simulates `429 - Too Many Requests`.
+    /// Simulates `429 - Too Many Requests` with `retry_after` populated on [`Error::Api`].
     #[must_use]
     pub fn rate_limited(retry_after: u64) -> Self {
         Self::Api {
             status: 429,
             description: format!("Too Many Requests: retry after {retry_after}"),
+            retry_after: Some(retry_after),
         }
     }
 
     fn into_error(self) -> Error {
         match self {
-            Self::Api { status, description } => Error::Api {
+            Self::Api {
                 status,
                 description,
-                retry_after: None,
+                retry_after,
+            } => Error::Api {
+                status,
+                description,
+                retry_after,
             },
             Self::Communication(msg) => Error::Communication(msg),
         }
@@ -121,6 +133,7 @@ impl FakeState {
             chat_id: envelope.chat_id(),
             payload: envelope.to_payload(),
             used_token_override: envelope.token_override().is_some(),
+            bot_name: envelope.bot_name().map(str::to_owned),
             chunks: chunks.clone(),
         });
 
@@ -138,6 +151,11 @@ impl FakeState {
                 }));
             }
             Ok(SendOutput::Chunked(results))
+        } else if matches!(envelope, TelegramEnvelope::RichMessageDraft(_)) {
+            Ok(SendOutput::Single(json!({
+                "ok": true,
+                "result": true
+            })))
         } else {
             rec.next_message_id += 1;
             Ok(SendOutput::Single(json!({
@@ -148,6 +166,11 @@ impl FakeState {
     }
 
     pub(crate) fn record_finalize(&self, draft: &TelegramRichMessageDraft) -> Result<Value, Error> {
+        if draft.token_was_omitted_on_serialize() {
+            return Err(Error::InvalidToken(
+                "per-message raw token overrides cannot be serialized for queued delivery; configure a named bot instead",
+            ));
+        }
         let mut rec = self
             .record
             .lock()
@@ -157,6 +180,7 @@ impl FakeState {
             chat_id: draft.chat_id(),
             payload: draft.finalize_payload(),
             used_token_override: draft.token_override().is_some(),
+            bot_name: draft.bot_name().map(str::to_owned),
             chunks: None,
         });
         if let Some(failure) = rec.queued_failures.pop_front() {
@@ -179,6 +203,7 @@ impl FakeState {
             chat_id: None,
             payload: query.to_payload(),
             used_token_override: false,
+            bot_name: None,
             chunks: None,
         });
         if let Some(failure) = rec.queued_failures.pop_front() {
@@ -301,6 +326,8 @@ impl TelegramFake {
 
 /// Installs a fake on the current application's [`Telegram`] service.
 ///
+/// Intercepts sends through [`crate::TelegramChannel`] and [`Telegram::send`] / [`Telegram::finalize_draft`] /
+/// [`Telegram::updates`]. Direct calls on [`Telegram::client()`] still use the live transport.
 /// Refuses outside `APP_ENV=testing` so production code cannot silence notifications.
 ///
 /// # Errors

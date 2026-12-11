@@ -2,6 +2,7 @@
 //!
 //! PHP: `config/services.php` (`services.telegram.*` and legacy `services.telegram-bot-api.*`).
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use laravel::config::{Env, Section};
@@ -18,10 +19,15 @@ const LEGACY_TOKEN_VARIABLE: &str = "TELEGRAM_TOKEN";
 const BASE_URI_VARIABLE: &str = "TELEGRAM_BASE_URI";
 
 /// Reads the bot token as a raw string so typed-env parse errors can never print a secret value.
+///
+/// Falls back to `TELEGRAM_TOKEN` when `TELEGRAM_BOT_TOKEN` is unset or blank.
 fn read_token(env: &Env) -> Option<String> {
     env.get::<String>(TOKEN_VARIABLE)
-        .or_else(|| env.get::<String>(LEGACY_TOKEN_VARIABLE))
         .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            env.get::<String>(LEGACY_TOKEN_VARIABLE)
+                .filter(|v| !v.trim().is_empty())
+        })
 }
 
 /// Package settings read from environment variables.
@@ -40,9 +46,13 @@ pub struct TelegramConfig {
     /// Bot token (`TELEGRAM_BOT_TOKEN`, fallback `TELEGRAM_TOKEN`). Redacted from `Debug`.
     #[env(with = read_token)]
     pub token: Option<String>,
+    /// Named bot profiles (`name -> raw token`) added in code for queued multi-bot notifications.
+    ///
+    /// Values are redacted in `Debug` (only bot names are shown).
+    pub bots: BTreeMap<String, String>,
     /// Telegram Bot API base URI (`TELEGRAM_BASE_URI`). Defaults to `https://api.telegram.org`.
     ///
-    /// Must be `https://` or `http://` on a numeric loopback IP (`127.0.0.1` / `::1`).
+    /// Must be `https://` or `http://` on a numeric loopback IP (`127.0.0.0/8` or `::1`).
     #[env("TELEGRAM_BASE_URI", default = API_BASE_URI.to_owned())]
     pub base_uri: String,
     /// Per-request HTTP timeout in seconds (`TELEGRAM_TIMEOUT`). Defaults to 30 seconds.
@@ -60,6 +70,7 @@ impl fmt::Debug for TelegramConfig {
         } else {
             "custom address from `TELEGRAM_BASE_URI`"
         };
+        let bot_names: Vec<&str> = self.bots.keys().map(String::as_str).collect();
         f.debug_struct("TelegramConfig")
             .field(
                 "token",
@@ -69,6 +80,7 @@ impl fmt::Debug for TelegramConfig {
                     &None::<&str>
                 },
             )
+            .field("bots", &bot_names)
             .field("base_uri", &base_uri_desc)
             .field("timeout", &self.timeout)
             .field("connect_timeout", &self.connect_timeout)
@@ -77,6 +89,12 @@ impl fmt::Debug for TelegramConfig {
 }
 
 impl TelegramConfig {
+    /// Registers a named bot token for messages selecting `.bot(name)`.
+    pub fn bot(&mut self, name: impl Into<String>, token: impl Into<String>) -> &mut Self {
+        self.bots.insert(name.into(), token.into());
+        self
+    }
+
     /// Parses and validates the configured Bot API [`Endpoint`].
     ///
     /// # Errors
@@ -87,7 +105,7 @@ impl TelegramConfig {
             .map_err(|err| ConfigError::new(format!("`{BASE_URI_VARIABLE}`: {err}")))
     }
 
-    /// Parses and validates the configured [`BotToken`], if set.
+    /// Parses and validates the configured default [`BotToken`], if set.
     ///
     /// # Errors
     ///
@@ -101,7 +119,27 @@ impl TelegramConfig {
         }
     }
 
-    /// Validates the endpoint, timeouts, and (when present) bot token syntax.
+    /// Parses and validates all named bot tokens configured in [`Self::bots`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError`] without echoing any token value if a name or token is invalid.
+    pub fn named_bot_tokens(&self) -> Result<BTreeMap<String, BotToken>, ConfigError> {
+        let mut parsed = BTreeMap::new();
+        for (name, raw) in &self.bots {
+            if !is_valid_bot_name(name) {
+                return Err(ConfigError::new(
+                    "named Telegram bot identifiers must be 1 to 64 ASCII letters, digits, '-', '_' or '.'",
+                ));
+            }
+            let tok = BotToken::new(raw.clone())
+                .map_err(|err| ConfigError::new(format!("telegram.bots.{name}: {err}")))?;
+            parsed.insert(name.clone(), tok);
+        }
+        Ok(parsed)
+    }
+
+    /// Validates the endpoint, timeouts, default token, and named bot tokens.
     ///
     /// # Errors
     ///
@@ -114,8 +152,17 @@ impl TelegramConfig {
             ));
         }
         let _ = self.bot_token()?;
+        let _ = self.named_bot_tokens()?;
         Ok(())
     }
+}
+
+fn is_valid_bot_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// Invalid Telegram configuration or missing production credentials.

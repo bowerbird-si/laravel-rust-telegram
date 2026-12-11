@@ -2,6 +2,8 @@
 
 use std::fmt;
 use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::secret::redact_bot_path_segments;
@@ -76,13 +78,68 @@ pub type SleepFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// Asynchronous sleep hook used between message chunks and before 429 rate-limit retries.
 ///
-/// Production code uses the runtime's timer; tests can inject a recording no-op sleeper.
+/// Standalone [`crate::Client::new`] defaults to [`StdSleeper`], which waits asynchronously
+/// without blocking the caller's executor thread. The Laravel adapter installs `TokioSleeper`,
+/// and tests can inject [`NoopSleeper`] or a custom recording sleeper.
 pub trait Sleeper: Send + Sync {
     /// Sleeps for `duration`.
     fn sleep(&self, duration: Duration) -> SleepFuture;
 }
 
-/// A no-op sleeper that yields immediately without waiting.
+/// A runtime-agnostic sleeper that waits on a dedicated timer thread without blocking the caller's
+/// async executor thread.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StdSleeper;
+
+struct TimerState {
+    done: bool,
+    waker: Option<Waker>,
+}
+
+struct TimerFuture {
+    state: Arc<Mutex<TimerState>>,
+}
+
+impl Future for TimerFuture {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if let Ok(mut guard) = self.state.lock() {
+            if guard.done {
+                return Poll::Ready(());
+            }
+            guard.waker = Some(cx.waker().clone());
+            Poll::Pending
+        } else {
+            Poll::Ready(())
+        }
+    }
+}
+
+impl Sleeper for StdSleeper {
+    fn sleep(&self, duration: Duration) -> SleepFuture {
+        if duration.is_zero() {
+            return Box::pin(async {});
+        }
+        let state = Arc::new(Mutex::new(TimerState {
+            done: false,
+            waker: None,
+        }));
+        let worker_state = Arc::clone(&state);
+        std::thread::spawn(move || {
+            std::thread::sleep(duration);
+            if let Ok(mut guard) = worker_state.lock() {
+                guard.done = true;
+                if let Some(waker) = guard.waker.take() {
+                    waker.wake();
+                }
+            }
+        });
+        Box::pin(TimerFuture { state })
+    }
+}
+
+/// A no-op sleeper that yields immediately without waiting (intended for tests).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoopSleeper;
 

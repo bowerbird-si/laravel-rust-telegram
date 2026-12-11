@@ -2,12 +2,11 @@
 //!
 //! Telegram embeds the bot token directly in the request URL path
 //! (`https://api.telegram.org/bot<token>/<method>`). This module validates tokens
-//! before they reach any URL and strips both exact and URL-encoded occurrences from
-//! errors, logs, and debug representations.
+//! before they reach any URL and prevents raw, partial, or encoded credentials from
+//! appearing in errors, logs, debug output, or serialized notification summaries.
 
 use std::fmt;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zeroize::Zeroizing;
 
 use crate::error::Error;
@@ -18,11 +17,15 @@ const MAX_TOKEN_LEN: usize = 256;
 /// Placeholder substituted whenever a bot token is redacted from a string or URL.
 pub const REDACTED: &str = "[redacted]";
 
+/// Safe diagnostic used when a peer-supplied error description contains credential-like text.
+pub const WITHHELD_DESCRIPTION: &str = "error description withheld";
+
 /// A validated Telegram Bot API token that redacts itself from [`fmt::Debug`]
 /// and zeroizes its backing buffer on drop.
 ///
-/// The token never implements [`fmt::Display`]. Call [`BotToken::expose_secret`]
-/// only when constructing an outbound request.
+/// The token intentionally implements neither [`fmt::Display`] nor `serde::Serialize` so it
+/// can never leak into logs, formatted strings, or serialized notification fake summaries.
+/// Call [`BotToken::expose_secret`] only when constructing an outbound request.
 #[derive(Clone, PartialEq, Eq)]
 pub struct BotToken(Zeroizing<String>);
 
@@ -54,19 +57,6 @@ impl BotToken {
 impl fmt::Debug for BotToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("BotToken([redacted])")
-    }
-}
-
-impl Serialize for BotToken {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.0.as_str())
-    }
-}
-
-impl<'de> Deserialize<'de> for BotToken {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        Self::new(raw).map_err(|err| serde::de::Error::custom(err.to_string()))
     }
 }
 
@@ -114,7 +104,6 @@ pub fn redact_token(text: &str, token: &str) -> String {
         out = out.replace(&encoded_lower, REDACTED);
     }
 
-    // Also redact form-urlencoded colon variants (`:` -> `%3A` / `%3a`) even when other chars stayed literal.
     if token.contains(':') {
         let colon_upper = token.replace(':', "%3A");
         out = out.replace(&colon_upper, REDACTED);
@@ -125,6 +114,58 @@ pub fn redact_token(text: &str, token: &str) -> String {
     out
 }
 
+/// Sanitizes an untrusted peer-supplied Telegram API error description fail-closed.
+///
+/// Preserves short, plain printable Bot API descriptions (such as `"chat not found"` or
+/// `"Too Many Requests: retry after 0"`), while replacing the entire description with
+/// [`WITHHELD_DESCRIPTION`] whenever the text could disclose raw, partial, percent-encoded,
+/// or other-bot credentials (URLs, `/bot`, percent-encoding, control characters, bot-token
+/// shapes, or any significant fragment of `token`).
+#[must_use]
+pub fn sanitize_peer_description(raw: &str, token: &str) -> String {
+    if raw.len() > 256 || raw.chars().any(char::is_control) {
+        return WITHHELD_DESCRIPTION.to_owned();
+    }
+
+    // Decode any percent-encoded octets so obfuscated tokens like `%41` are caught too.
+    let decoded = percent_decode_lossy(raw);
+    for candidate in [raw, decoded.as_str()] {
+        let lower = candidate.to_ascii_lowercase();
+        if lower.contains("http://")
+            || lower.contains("https://")
+            || lower.contains("/bot")
+            || contains_bot_token_shape(candidate)
+            || contains_token_fragment(candidate, token)
+        {
+            return WITHHELD_DESCRIPTION.to_owned();
+        }
+    }
+
+    if raw.contains('%') {
+        return WITHHELD_DESCRIPTION.to_owned();
+    }
+
+    raw.to_owned()
+}
+
+/// Sanitizes transport error text from custom [`crate::Transport`] implementations.
+///
+/// Redacts `/bot<segment>` paths and raw/encoded tokens, and withholds the text if a
+/// credential fragment or bot-token shape still survives after percent-decoding.
+#[must_use]
+pub fn sanitize_transport_message(raw: &str, token: &str) -> String {
+    let redacted = redact_token(raw, token);
+    let decoded = percent_decode_lossy(&redacted);
+    if contains_token_fragment(&redacted, token)
+        || contains_token_fragment(&decoded, token)
+        || contains_bot_token_shape(&redacted)
+        || contains_bot_token_shape(&decoded)
+    {
+        return "transport error (details withheld)".to_owned();
+    }
+    redacted
+}
+
 /// Redacts any `/bot<secret>` path segment from URL-like text, even if the caller
 /// does not have the exact token handy.
 #[must_use]
@@ -132,11 +173,11 @@ pub fn redact_bot_path_segments(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut rest = text;
 
-    while let Some(pos) = rest.find("/bot") {
+    while let Some(pos) = find_ascii_case_insensitive(rest, "/bot") {
         result.push_str(&rest[..pos]);
+        let prefix = &rest[pos..pos + 4];
         let after = &rest[pos + 4..];
 
-        // Find end of path segment: `/`, `?`, `#`, whitespace, quotes, brackets, or closing parens.
         let seg_len = after
             .find(|c: char| {
                 matches!(
@@ -147,19 +188,103 @@ pub fn redact_bot_path_segments(text: &str) -> String {
             .unwrap_or(after.len());
 
         let segment = &after[..seg_len];
-        // Redact non-empty segments that look like a bot token (not already "[redacted]" and not bare "/bot/").
         if !segment.is_empty() && segment != REDACTED {
-            result.push_str("/bot");
+            result.push_str(prefix);
             result.push_str(REDACTED);
             rest = &after[seg_len..];
         } else {
-            result.push_str("/bot");
+            result.push_str(prefix);
             rest = after;
         }
     }
 
     result.push_str(rest);
     result
+}
+
+fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return None;
+    }
+    (0..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
+}
+
+fn contains_token_fragment(text: &str, token: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    if text.contains(token) {
+        return true;
+    }
+    // Check secret half after `:` (or prefixes/suffixes >= 6 bytes) to block partial disclosure.
+    if let Some((_, secret_part)) = token.split_once(':')
+        && secret_part.len() >= 6
+        && text.contains(secret_part)
+    {
+        return true;
+    }
+    if token.len() >= 6 {
+        let half = (token.len() / 2).max(6);
+        let prefix = &token[..half.min(token.len())];
+        let suffix = &token[token.len().saturating_sub(half)..];
+        if text.contains(prefix) || text.contains(suffix) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Detects Telegram bot token shapes (`<5+ digits>:<8+ token chars>`) in arbitrary peer text.
+fn contains_bot_token_shape(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b != b':' {
+            continue;
+        }
+        let digits_before = bytes[..idx]
+            .iter()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .count();
+        let chars_after = bytes[idx + 1..]
+            .iter()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+            .count();
+        if digits_before >= 5 && chars_after >= 8 {
+            return true;
+        }
+    }
+    false
+}
+
+fn percent_decode_lossy(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn percent_encode_token(token: &str, upper: bool) -> String {
@@ -207,6 +332,31 @@ mod tests {
             let msg = err.to_string();
             assert!(!msg.contains("evil"), "leaked secret in error: {msg}");
         }
+    }
+
+    #[test]
+    fn sanitize_peer_description_blocks_partial_encoded_and_other_bot_tokens() {
+        let tok = "123456:SYNTHETIC-TEST-TOKEN";
+        assert_eq!(sanitize_peer_description("chat not found", tok), "chat not found");
+        assert_eq!(
+            sanitize_peer_description("Too Many Requests: retry after 5", tok),
+            "Too Many Requests: retry after 5"
+        );
+        // Partial secret
+        assert_eq!(
+            sanitize_peer_description("bad SYNTHETIC-TEST-TOKEN here", tok),
+            WITHHELD_DESCRIPTION
+        );
+        // Percent-encoded character substitution
+        assert_eq!(
+            sanitize_peer_description("123456:%53YNTHETIC-TEST-TOKEN", tok),
+            WITHHELD_DESCRIPTION
+        );
+        // Another bot's token shape
+        assert_eq!(
+            sanitize_peer_description("other bot 987654:OTHER-SECRET-VALUE", tok),
+            WITHHELD_DESCRIPTION
+        );
     }
 
     #[test]

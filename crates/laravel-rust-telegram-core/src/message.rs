@@ -16,7 +16,6 @@ use crate::types::{ParseMode, Payload};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TelegramMessage {
     shared: SharedFields,
-    text: String,
     chunk_size: usize,
 }
 
@@ -33,10 +32,12 @@ impl TelegramMessage {
     #[must_use]
     pub fn create(content: impl Into<String>) -> Self {
         let mut shared = SharedFields::default();
+        shared
+            .payload
+            .insert("text".to_owned(), Value::from(content.into()));
         shared.set_parse_mode(ParseMode::Markdown);
         Self {
             shared,
-            text: content.into(),
             chunk_size: 0,
         }
     }
@@ -49,7 +50,9 @@ impl TelegramMessage {
 
     /// Escapes MarkdownV2 special characters (`_*[]()~`>#+-=|{}.!`).
     ///
-    /// PHP: `TelegramMessage::escapeMarkdown(string $content)`.
+    /// Matches PHP's `TelegramMessage::escapeMarkdown(string $content)` and does not escape
+    /// backslashes (`\`). For untrusted input in `MarkdownV2` mode, escape `\` to `\\` first
+    /// or use [`escaped_line`](Self::escaped_line), which escapes backslashes automatically.
     #[must_use]
     pub fn escape_markdown(content: &str) -> String {
         let mut out = String::with_capacity(content.len());
@@ -101,7 +104,7 @@ impl TelegramMessage {
     /// PHP: `TelegramMessage::content(string $content)`.
     #[must_use]
     pub fn content(mut self, content: impl Into<String>) -> Self {
-        self.text = content.into();
+        self.set_text(content.into());
         self
     }
 
@@ -110,7 +113,7 @@ impl TelegramMessage {
     /// PHP: `TelegramMessage::content(string $content, int $limit)`.
     #[must_use]
     pub fn content_with_limit(mut self, content: impl Into<String>, limit: usize) -> Self {
-        self.text = content.into();
+        self.set_text(content.into());
         self.chunk_size = limit;
         self
     }
@@ -120,8 +123,10 @@ impl TelegramMessage {
     /// PHP: `TelegramMessage::line(string $content)`.
     #[must_use]
     pub fn line(mut self, content: impl AsRef<str>) -> Self {
-        self.text.push_str(content.as_ref());
-        self.text.push('\n');
+        let mut next = self.text().to_owned();
+        next.push_str(content.as_ref());
+        next.push('\n');
+        self.set_text(next);
         self
     }
 
@@ -137,7 +142,7 @@ impl TelegramMessage {
     ///
     /// - `MarkdownV2`: escapes `\` first, then all 18 MarkdownV2 special characters.
     /// - `Markdown`: escapes `_`, `*`, `` ` ``, `[`.
-    /// - `HTML` or unset (`normal()`): appends untouched.
+    /// - `HTML` or unset (`normal()`): appends untouched (escape HTML entities before calling in HTML mode).
     ///
     /// PHP: `TelegramMessage::escapedLine(string $content)`.
     #[must_use]
@@ -210,7 +215,10 @@ impl TelegramMessage {
     /// Returns the message text.
     #[must_use]
     pub fn text(&self) -> &str {
-        &self.text
+        self.shared
+            .get_payload_value("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
     }
 
     /// Returns the complete payload map (with `text` first, matching PHP `TelegramMessage::toArray()`).
@@ -218,24 +226,7 @@ impl TelegramMessage {
     /// PHP: `TelegramMessage::toArray()`.
     #[must_use]
     pub fn to_payload(&self) -> Payload {
-        let mut map = Payload::new();
-        map.insert("text".to_owned(), Value::from(self.text.clone()));
-        for (k, v) in &self.shared.payload {
-            map.insert(k.clone(), v.clone());
-        }
-        map
-    }
-
-    /// Returns the payload value for `key`, checking `text` first.
-    ///
-    /// PHP: `TelegramMessage::getPayloadValue()`.
-    #[must_use]
-    pub fn payload_value(&self, key: &str) -> Option<Value> {
-        if key == "text" {
-            Some(Value::from(self.text.clone()))
-        } else {
-            self.shared.get_payload_value(key).cloned()
-        }
+        self.shared.to_payload()
     }
 
     /// Splits `value` into chunks of at most `min(limit, 4096)` Unicode scalar values.
@@ -290,18 +281,33 @@ impl TelegramMessage {
     /// `reply_markup` is attached only to the final chunk, matching PHP's `sendChunkedMessage()`.
     #[must_use]
     pub fn chunked_payloads(&self) -> Vec<Payload> {
-        let mut base = self.to_payload();
-        let reply_markup = base.shift_remove("reply_markup");
-
-        let parts = Self::split_chunks(&self.text, self.chunk_size);
+        let text = self.text();
+        let parts = Self::split_chunks(text, self.chunk_size);
         let last = parts.len().saturating_sub(1);
+
+        // Build template without cloning the full original text on every chunk.
+        let mut base = Payload::with_capacity(self.shared.payload.len());
+        let mut reply_markup = None;
+        for (k, v) in &self.shared.payload {
+            if k == "text" {
+                continue;
+            }
+            if k == "reply_markup" {
+                reply_markup = Some(v.clone());
+                continue;
+            }
+            base.insert(k.clone(), v.clone());
+        }
 
         parts
             .into_iter()
             .enumerate()
             .map(|(idx, chunk_text)| {
-                let mut p = base.clone();
+                let mut p = Payload::with_capacity(base.len() + 2);
                 p.insert("text".to_owned(), Value::from(chunk_text));
+                for (k, v) in &base {
+                    p.insert(k.clone(), v.clone());
+                }
                 if idx == last
                     && let Some(rm) = &reply_markup
                 {
@@ -310,6 +316,19 @@ impl TelegramMessage {
                 p
             })
             .collect()
+    }
+
+    fn set_text(&mut self, text: String) {
+        if let Some(slot) = self.shared.payload.get_mut("text") {
+            *slot = Value::String(text);
+        } else {
+            let mut next = Payload::with_capacity(self.shared.payload.len() + 1);
+            next.insert("text".to_owned(), Value::String(text));
+            for (k, v) in std::mem::take(&mut self.shared.payload) {
+                next.insert(k, v);
+            }
+            self.shared.payload = next;
+        }
     }
 }
 

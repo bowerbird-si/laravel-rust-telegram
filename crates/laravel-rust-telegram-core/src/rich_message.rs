@@ -641,16 +641,18 @@ impl TelegramRichMessageDraft {
         self.inner.to_payload()
     }
 
-    /// Validates that `draft_id` is present and returns the payload for `sendRichMessageDraft`.
+    /// Validates that `draft_id` is present and non-zero, and returns the payload for `sendRichMessageDraft`.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::RichMessageDraftIdNotProvided`] when `draft_id` was not set.
+    /// Returns [`Error::RichMessageDraftIdNotProvided`] when `draft_id` is absent, or
+    /// [`Error::InvalidRichMessageDraftId`] when `draft_id` is `0`.
     pub fn checked_draft_payload(&self) -> Result<Payload, Error> {
-        if self.get_draft_id().is_none() {
-            return Err(Error::RichMessageDraftIdNotProvided);
+        match self.get_draft_id() {
+            None => Err(Error::RichMessageDraftIdNotProvided),
+            Some(0) => Err(Error::InvalidRichMessageDraftId(0)),
+            Some(_) => Ok(self.to_payload()),
         }
-        Ok(self.to_payload())
     }
 
     /// Returns the payload for `finalize()` (`sendRichMessage`), stripping `draft_id`, `can_stop`,
@@ -714,6 +716,25 @@ impl TelegramRichMessageDraft {
     #[must_use]
     pub const fn has_token(&self) -> bool {
         self.inner.has_token()
+    }
+
+    /// Selects a named bot configured in `TelegramConfig` (safe for queued notifications).
+    #[must_use]
+    pub fn bot(mut self, name: impl Into<String>) -> Self {
+        self.inner = self.inner.bot(name);
+        self
+    }
+
+    /// Returns `true` if a raw token override was stripped during serialization.
+    #[must_use]
+    pub const fn token_was_omitted_on_serialize(&self) -> bool {
+        self.inner.token_was_omitted_on_serialize()
+    }
+
+    /// Returns the named bot profile, if set.
+    #[must_use]
+    pub fn bot_name(&self) -> Option<&str> {
+        self.inner.bot_name()
     }
 
     /// Returns the per-message token override, if any.
