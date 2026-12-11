@@ -61,11 +61,7 @@ impl Endpoint {
     /// contains whitespace/control chars, userinfo, query/fragment, a `/bot` path segment,
     /// or uses a non-HTTPS scheme outside numeric loopback.
     pub fn parse(raw: &str) -> Result<Self, Error> {
-        if raw.is_empty()
-            || raw
-                .bytes()
-                .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
-        {
+        if raw.is_empty() || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
             return Err(Error::InvalidEndpoint(
                 "it must not be empty or contain whitespace or control characters",
             ));
@@ -73,7 +69,7 @@ impl Endpoint {
         let Some((scheme_part, rest)) = raw.split_once("://") else {
             return Err(Error::InvalidEndpoint("it must include a `://` scheme separator"));
         };
-        if scheme_part.is_empty() || rest.is_empty() {
+        if scheme_part.is_empty() || rest.is_empty() || rest.starts_with('/') {
             return Err(Error::InvalidEndpoint("it is not a valid URL"));
         }
 
@@ -89,15 +85,17 @@ impl Endpoint {
                 "it must not contain a query string or fragment",
             ));
         }
-        if url
-            .path_segments()
-            .is_some_and(|mut segs| segs.any(|seg| seg.len() >= 3 && seg[..3].eq_ignore_ascii_case("bot")))
-        {
+        if url.path_segments().is_some_and(|mut segs| {
+            segs.any(|seg| {
+                let decoded = decode_percent_segment(seg);
+                let has_bot = |s: &str| s.len() >= 3 && s.as_bytes()[..3].eq_ignore_ascii_case(b"bot");
+                has_bot(seg) || has_bot(&decoded)
+            })
+        }) {
             return Err(Error::InvalidEndpoint(
                 "base URI path must not contain a `/bot...` segment",
             ));
         }
-
         match url.scheme() {
             "https" => {
                 if !url.has_host() {
@@ -147,9 +145,9 @@ impl Endpoint {
     /// port, base path prefix, `/bot.../<method>` suffix, and no userinfo/query/fragment).
     #[must_use]
     pub fn matches_request_url(&self, request_url: &str) -> bool {
-        if request_url
-            .bytes()
-            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        if request_url.is_empty()
+            || request_url.chars().any(|c| c.is_whitespace() || c.is_control())
+            || request_url.contains("..")
         {
             return false;
         }
@@ -172,8 +170,52 @@ impl Endpoint {
         {
             return false;
         }
-        let expected_prefix = format!("{}/bot", self.base_uri);
-        request_url.starts_with(&expected_prefix)
+        let base_segs: Vec<&str> = base
+            .path_segments()
+            .map(|s| s.filter(|seg| !seg.is_empty()).collect())
+            .unwrap_or_default();
+        let req_segs: Vec<&str> = req
+            .path_segments()
+            .map(|s| s.filter(|seg| !seg.is_empty()).collect())
+            .unwrap_or_default();
+        // Must be `<base_segs...>/bot<token>/<method>` exactly.
+        if req_segs.len() != base_segs.len() + 2 {
+            return false;
+        }
+        if req_segs[..base_segs.len()] != base_segs[..] {
+            return false;
+        }
+        let bot_seg = req_segs[base_segs.len()];
+        let method_seg = req_segs[base_segs.len() + 1];
+        bot_seg.len() > 3 && bot_seg.starts_with("bot") && validate_method_name(method_seg).is_ok()
+    }
+}
+
+fn decode_percent_segment(seg: &str) -> String {
+    let bytes = seg.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_digit(bytes[i + 1]), hex_digit(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_digit(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
     }
 }
 
@@ -773,11 +815,6 @@ fn validate_bot_api_envelope(decoded: &Value, http_status: u16, token: &str) -> 
     match obj.get("ok").and_then(Value::as_bool) {
         Some(true) => Ok(()),
         Some(false) => {
-            let status = obj
-                .get("error_code")
-                .and_then(Value::as_u64)
-                .and_then(|c| u16::try_from(c).ok())
-                .unwrap_or(http_status);
             let description = obj.get("description").and_then(Value::as_str).map_or_else(
                 || "no description given".to_owned(),
                 |desc| sanitize_peer_description(desc, token),
@@ -787,7 +824,7 @@ fn validate_bot_api_envelope(decoded: &Value, http_status: u16, token: &str) -> 
                 .and_then(|p| p.get("retry_after"))
                 .and_then(Value::as_u64);
             Err(Error::Api {
-                status,
+                status: http_status,
                 description,
                 retry_after,
             })
@@ -827,11 +864,18 @@ pub fn parse_retry_after(response: &HttpResponse) -> Option<u64> {
         return None;
     }
 
-    let parsed = serde_json::from_slice::<Value>(&response.body).ok();
-    let raw_delay = parsed
-        .as_ref()
-        .and_then(|v| v.get("parameters"))
-        .and_then(|p| p.get("retry_after"));
+    let parsed = match serde_json::from_slice::<Value>(&response.body) {
+        Ok(v) => v,
+        Err(_) => {
+            // If JSON parsing failed (for example an overflowing `retry_after` like `1e400`),
+            // fail fast rather than retrying with a 1-second default when `retry_after` is present.
+            if String::from_utf8_lossy(&response.body).contains("\"retry_after\"") {
+                return None;
+            }
+            return Some(1);
+        }
+    };
+    let raw_delay = parsed.get("parameters").and_then(|p| p.get("retry_after"));
 
     let retry_after = match raw_delay {
         Some(Value::Number(n)) => {

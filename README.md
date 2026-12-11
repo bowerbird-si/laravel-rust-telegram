@@ -87,7 +87,7 @@ See the [guide](docs/index.md) for all builders, configuration variables (`TELEG
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-38 tests · 93 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
+39 tests · 93 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

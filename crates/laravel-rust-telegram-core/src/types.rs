@@ -637,24 +637,36 @@ impl MultipartPart {
 }
 
 /// Converts a JSON [`Payload`] into text [`MultipartPart`] entries, preserving key order.
+///
+/// Matches Guzzle's `MultipartStream`: `null` emits an empty string part and nested arrays/objects
+/// are flattened using bracketed form names (`custom[flag]`, `items[0]`).
 #[must_use]
 pub fn payload_to_multipart(payload: &Payload) -> Vec<MultipartPart> {
     let mut parts = Vec::with_capacity(payload.len());
     for (name, value) in payload {
-        let text = match value {
-            Value::Null => String::new(),
-            Value::Bool(b) => {
-                if *b {
-                    "1".to_owned()
-                } else {
-                    String::new()
-                }
-            }
-            Value::Number(n) => n.to_string(),
-            Value::String(s) => s.clone(),
-            Value::Array(_) | Value::Object(_) => serde_json::to_string(value).unwrap_or_default(),
-        };
-        parts.push(MultipartPart::text(name.clone(), text));
+        append_multipart_value(&mut parts, name, value);
     }
     parts
+}
+
+fn append_multipart_value(parts: &mut Vec<MultipartPart>, name: &str, value: &Value) {
+    match value {
+        Value::Null => parts.push(MultipartPart::text(name.to_owned(), String::new())),
+        Value::Bool(b) => parts.push(MultipartPart::text(
+            name.to_owned(),
+            if *b { "1".to_owned() } else { String::new() },
+        )),
+        Value::Number(n) => parts.push(MultipartPart::text(name.to_owned(), n.to_string())),
+        Value::String(s) => parts.push(MultipartPart::text(name.to_owned(), s.clone())),
+        Value::Array(items) => {
+            for (idx, item) in items.iter().enumerate() {
+                append_multipart_value(parts, &format!("{name}[{idx}]"), item);
+            }
+        }
+        Value::Object(map) => {
+            for (k, v) in map {
+                append_multipart_value(parts, &format!("{name}[{k}]"), v);
+            }
+        }
+    }
 }

@@ -148,16 +148,17 @@ impl TelegramMessage {
     #[must_use]
     pub fn escaped_line(self, content: impl AsRef<str>) -> Self {
         let raw = content.as_ref();
-        let escaped = match self
+        let mode_lower = self
             .shared
             .get_payload_value("parse_mode")
             .and_then(Value::as_str)
-        {
-            Some("MarkdownV2") => {
+            .map(str::to_ascii_lowercase);
+        let escaped = match mode_lower.as_deref() {
+            Some("markdownv2") => {
                 let with_bs = raw.replace('\\', "\\\\");
                 Self::escape_markdown(&with_bs)
             }
-            Some("Markdown") => Self::escape_legacy_markdown(raw),
+            Some("markdown") => Self::escape_legacy_markdown(raw),
             _ => raw.to_owned(),
         };
         self.line(escaped)

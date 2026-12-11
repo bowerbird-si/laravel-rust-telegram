@@ -290,7 +290,7 @@ async fn http_200_ok_false_and_non_object_json_return_errors() {
         ),
     );
     let err = ok_false.send_message(&Payload::new()).await.unwrap_err();
-    assert!(matches!(err, Error::Api { status: 400, .. }), "{err:?}");
+    assert!(matches!(err, Error::Api { status: 200, .. }), "{err:?}");
 
     let scalar = Client::new(Some(token), ScriptedTransport::ok(200, b"123".to_vec()));
     let err = scalar.send_message(&Payload::new()).await.unwrap_err();
@@ -429,5 +429,76 @@ async fn concurrent_sends_preserve_per_message_token_overrides() {
     assert!(
         urls.iter()
             .any(|u| u.contains("/bot111111:DEFAULT-TOKEN/sendMessage"))
+    );
+}
+
+#[test]
+fn unicode_token_sanitizers_legacy_token_deser_and_extra_edge_cases() {
+    // Unicode token must never panic in sanitizers, and interior fragments are withheld.
+    let safe = laravel_rust_telegram_core::sanitize_peer_description("chat not found", "aaaaaébbbbbb");
+    assert_eq!(safe, "chat not found");
+    let withheld = laravel_rust_telegram_core::sanitize_peer_description(
+        "leaked interior THETIC fragment",
+        "123456:SYNTHETIC-TOKEN",
+    );
+    assert_eq!(withheld, WITHHELD_DESCRIPTION);
+
+    // Case-insensitive parse_mode escaping
+    let escaped = TelegramMessage::create("")
+        .parse_mode("markdownv2")
+        .escaped_line("a_b! \\x");
+    assert_eq!(escaped.text(), "a\\_b\\! \\\\x\n");
+
+    // Malformed URLs & percent-encoded /bot segment rejected
+    assert!(Endpoint::parse("https:///example.com").is_err());
+    assert!(Endpoint::parse("https://example.com/\u{00A0}x").is_err());
+    assert!(Endpoint::parse("https://example.com/%62ot123").is_err());
+    assert!(!is_valid_url("https:///example.com"));
+    assert!(!is_valid_url("https://example.com/\u{00A0}x"));
+
+    // HttpRequest Debug hides custom base path
+    let req = HttpRequest {
+        url: "https://proxy.example.com/secret-prefix/bot123:ABC/sendMessage".to_owned(),
+        headers: Vec::new(),
+        body: Vec::new(),
+    };
+    let dbg = format!("{req:?}");
+    assert!(!dbg.contains("secret-prefix"), "{dbg}");
+    assert!(!dbg.contains("123:ABC"), "{dbg}");
+
+    // Endpoint::matches_request_url blocks traversal and missing method
+    let ep = Endpoint::parse("https://proxy.example.com/prefix").unwrap();
+    assert!(ep.matches_request_url("https://proxy.example.com/prefix/bot123:ABC/sendMessage"));
+    assert!(!ep.matches_request_url("https://proxy.example.com/prefix/bot123:ABC"));
+    assert!(!ep.matches_request_url("https://proxy.example.com/prefix/bot123:ABC/../../other"));
+
+    // Legacy serialized `token` field fails closed on deserialization
+    let legacy_json = r#"{"Message":{"shared":{"payload":{"text":"Hi","chat_id":1},"keyboards":[],"buttons":[],"ephemeral_parameters":{},"reply_markup":{},"force_reply":null,"token":"999999:LEGACY-SECRET","send_condition":null},"chunk_size":0}}"#;
+    let legacy_env: TelegramEnvelope = serde_json::from_str(legacy_json).unwrap();
+    assert!(legacy_env.token_was_omitted_on_serialize());
+    assert!(matches!(legacy_env.validate(), Err(Error::InvalidToken(_))));
+
+    // Overflowing retry_after (1e400 causes JSON parse failure) fails fast
+    let overflow_resp = HttpResponse {
+        status: 429,
+        headers: Vec::new(),
+        body: br#"{"ok":false,"parameters":{"retry_after":1e400}}"#.to_vec(),
+    };
+    assert_eq!(parse_retry_after(&overflow_resp), None);
+
+    // Multipart flattens nested options and maps xlsx MIME
+    let mut p = Payload::new();
+    p.insert("custom".to_owned(), json!({"flag": 1}));
+    let parts = laravel_rust_telegram_core::payload_to_multipart(&p);
+    assert_eq!(parts[0].name, "custom[flag]");
+    assert_eq!(String::from_utf8_lossy(parts[0].as_bytes()), "1");
+    let (_, body) = laravel_rust_telegram_core::encode_multipart(&[MultipartPart::bytes(
+        "document",
+        b"PK".to_vec(),
+        Some("report.xlsx".to_owned()),
+    )]);
+    assert!(
+        String::from_utf8_lossy(&body)
+            .contains("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     );
 }

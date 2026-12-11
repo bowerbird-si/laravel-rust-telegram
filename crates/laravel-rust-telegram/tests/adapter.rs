@@ -653,9 +653,11 @@ async fn draft_skip_failure_event_empty_chat_and_fake_shapes_match_contract() {
             .send(EnvelopeNotif(TelegramMessage::create("Empty chat").to("").into()))
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("400"), "{err}");
+        assert!(err.to_string().contains("200"), "{err}");
         assert_eq!(server.requests().len(), 1);
-        assert_eq!(events.dispatched::<NotificationFailed>().len(), 2);
+        let failed_so_far = events.dispatched::<NotificationFailed>();
+        assert_eq!(failed_so_far.len(), 2);
+        assert_eq!(failed_so_far[1].status_code(), Some(200));
 
         // Fake returns result: true for drafts and preserves retry_after on rate_limited
         let fake = testing::fake().await.unwrap();

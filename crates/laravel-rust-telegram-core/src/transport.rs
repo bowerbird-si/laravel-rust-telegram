@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use crate::secret::redact_bot_path_segments;
+use url::Url;
 
 /// An outbound HTTP `POST` request to the Telegram Bot API.
 ///
-/// [`fmt::Debug`] redacts any `/bot<token>` segment from `url` and never prints headers or body bytes.
+/// [`fmt::Debug`] prints only scheme, host, optional port, and a redacted `/bot[redacted]` marker—
+/// never custom base paths, bot tokens, headers, or body bytes.
 #[derive(Clone)]
 pub struct HttpRequest {
     /// Full request URL (containing the bot token in the path).
@@ -23,14 +24,23 @@ pub struct HttpRequest {
 
 impl fmt::Debug for HttpRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let safe_url = match Url::parse(&self.url) {
+            Ok(parsed) => {
+                let host = parsed.host_str().unwrap_or("");
+                match parsed.port() {
+                    Some(port) => format!("{}://{host}:{port}/bot[redacted]", parsed.scheme()),
+                    None => format!("{}://{host}/bot[redacted]", parsed.scheme()),
+                }
+            }
+            Err(_) => "[redacted-url]".to_owned(),
+        };
         f.debug_struct("HttpRequest")
-            .field("url", &redact_bot_path_segments(&self.url))
+            .field("url", &safe_url)
             .field("headers_count", &self.headers.len())
             .field("body_len", &self.body.len())
             .finish()
     }
 }
-
 /// An HTTP response returned by a [`Transport`].
 ///
 /// [`fmt::Debug`] reports only status and byte lengths, never body or header values.

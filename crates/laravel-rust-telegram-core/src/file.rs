@@ -77,21 +77,18 @@ pub fn is_valid_file_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Validates a remote URL string strictly, rejecting whitespace, control characters, and
-/// scheme-relative forms without `://` (matching PHP's `filter_var($url, FILTER_VALIDATE_URL)`).
+/// Validates a remote URL string strictly, rejecting Unicode/ASCII whitespace, control characters,
+/// empty authorities (`https:///...`), and scheme-relative forms without `://`
+/// (matching PHP's `filter_var($url, FILTER_VALIDATE_URL)`).
 #[must_use]
 pub fn is_valid_url(value: &str) -> bool {
-    if value.is_empty()
-        || value
-            .bytes()
-            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
-    {
+    if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
     }
     let Some((scheme, rest)) = value.split_once("://") else {
         return false;
     };
-    if scheme.is_empty() || rest.is_empty() {
+    if scheme.is_empty() || rest.is_empty() || rest.starts_with('/') {
         return false;
     }
     let Ok(parsed) = Url::parse(value) else {

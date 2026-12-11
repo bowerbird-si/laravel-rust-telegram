@@ -55,6 +55,10 @@ struct SerializedSharedFields {
     force_reply: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     token_redacted: bool,
+    /// Captures legacy serialized `token` fields so deserialization fails closed instead of
+    /// silently falling back to the default bot.
+    #[serde(default, skip_serializing)]
+    token: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bot_name: Option<String>,
     send_condition: Option<bool>,
@@ -75,6 +79,7 @@ impl Serialize for SharedFields {
             reply_markup: self.reply_markup.clone(),
             force_reply: self.force_reply,
             token_redacted: self.token.is_some() || self.token_omitted_on_serialize,
+            token: None,
             bot_name: self.bot_name.clone(),
             send_condition: self.send_condition,
         };
@@ -85,6 +90,7 @@ impl Serialize for SharedFields {
 impl<'de> Deserialize<'de> for SharedFields {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let repr = SerializedSharedFields::deserialize(deserializer)?;
+        let had_legacy_token = repr.token.as_ref().is_some_and(|v| !v.is_null());
         Ok(Self {
             payload: repr.payload,
             keyboards: repr.keyboards,
@@ -93,7 +99,7 @@ impl<'de> Deserialize<'de> for SharedFields {
             reply_markup: repr.reply_markup,
             force_reply: repr.force_reply,
             token: None,
-            token_omitted_on_serialize: repr.token_redacted,
+            token_omitted_on_serialize: repr.token_redacted || had_legacy_token,
             bot_name: repr.bot_name,
             send_condition: repr.send_condition,
         })

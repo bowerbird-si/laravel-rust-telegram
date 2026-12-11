@@ -150,13 +150,21 @@ pub fn sanitize_peer_description(raw: &str, token: &str) -> String {
 
 /// Sanitizes transport error text from custom [`crate::Transport`] implementations.
 ///
-/// Redacts `/bot<segment>` paths and raw/encoded tokens, and withholds the text if a
-/// credential fragment or bot-token shape still survives after percent-decoding.
+/// Withholds the message whenever it contains URLs, `/bot` segments, percent-encoding,
+/// bot-token shapes, or any significant fragment of `token`.
 #[must_use]
 pub fn sanitize_transport_message(raw: &str, token: &str) -> String {
+    if raw.len() > 256 || raw.chars().any(char::is_control) {
+        return "transport error (details withheld)".to_owned();
+    }
     let redacted = redact_token(raw, token);
     let decoded = percent_decode_lossy(&redacted);
-    if contains_token_fragment(&redacted, token)
+    let lower = decoded.to_ascii_lowercase();
+    if raw.contains('%')
+        || lower.contains("http://")
+        || lower.contains("https://")
+        || lower.contains("/bot")
+        || contains_token_fragment(&redacted, token)
         || contains_token_fragment(&decoded, token)
         || contains_bot_token_shape(&redacted)
         || contains_bot_token_shape(&decoded)
@@ -218,19 +226,25 @@ fn contains_token_fragment(text: &str, token: &str) -> bool {
     if text.contains(token) {
         return true;
     }
-    // Check secret half after `:` (or prefixes/suffixes >= 6 bytes) to block partial disclosure.
     if let Some((_, secret_part)) = token.split_once(':')
-        && secret_part.len() >= 6
+        && secret_part.chars().count() >= 6
         && text.contains(secret_part)
     {
         return true;
     }
-    if token.len() >= 6 {
-        let half = (token.len() / 2).max(6);
-        let prefix = &token[..half.min(token.len())];
-        let suffix = &token[token.len().saturating_sub(half)..];
-        if text.contains(prefix) || text.contains(suffix) {
-            return true;
+    // Char-boundary-safe sliding window (6 chars) catches prefix, suffix, and interior fragments
+    // without ever panicking on multi-byte UTF-8 input.
+    let chars: Vec<char> = token.chars().collect();
+    if chars.len() >= 6 {
+        let mut window = String::with_capacity(24);
+        for slice in chars.windows(6) {
+            window.clear();
+            for &ch in slice {
+                window.push(ch);
+            }
+            if text.contains(window.as_str()) {
+                return true;
+            }
         }
     }
     false
