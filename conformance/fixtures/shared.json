@@ -1,0 +1,224 @@
+{
+    "cases": [
+        {
+            "id": "shared:to:int",
+            "payload": {
+                "text": "Hi",
+                "parse_mode": "Markdown",
+                "chat_id": 12345
+            },
+            "to_not_given": false
+        },
+        {
+            "id": "shared:to:string",
+            "payload": {
+                "text": "Hi",
+                "parse_mode": "Markdown",
+                "chat_id": "@my_channel"
+            },
+            "to_not_given": false
+        },
+        {
+            "id": "shared:to:not-given",
+            "payload": {
+                "text": "Hi",
+                "parse_mode": "Markdown"
+            },
+            "to_not_given": true
+        },
+        {
+            "id": "shared:parse-mode:enum-html",
+            "payload": {
+                "text": "<b>Hi</b>",
+                "parse_mode": "HTML"
+            }
+        },
+        {
+            "id": "shared:parse-mode:enum-markdown-v2",
+            "payload": {
+                "text": "Hi",
+                "parse_mode": "MarkdownV2"
+            }
+        },
+        {
+            "id": "shared:parse-mode:string",
+            "payload": {
+                "text": "Hi",
+                "parse_mode": "HTML"
+            }
+        },
+        {
+            "id": "shared:normal",
+            "payload": {
+                "text": "Plain"
+            }
+        },
+        {
+            "id": "shared:keyboard:default",
+            "payload": {
+                "text": "Pick",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"keyboard\":[[{\"text\":\"Option A\",\"request_contact\":false,\"request_location\":false}]],\"one_time_keyboard\":true,\"resize_keyboard\":true}"
+            }
+        },
+        {
+            "id": "shared:keyboard:contact-and-location",
+            "payload": {
+                "text": "Share",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"keyboard\":[[{\"text\":\"Phone\",\"request_contact\":true,\"request_location\":false},{\"text\":\"Where\",\"request_contact\":false,\"request_location\":true}],[{\"text\":\"Third\",\"request_contact\":false,\"request_location\":false}]],\"one_time_keyboard\":true,\"resize_keyboard\":true}"
+            }
+        },
+        {
+            "id": "shared:keyboard:zero-columns-clamped",
+            "payload": {
+                "text": "Clamp",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"keyboard\":[[{\"text\":\"One\",\"request_contact\":false,\"request_location\":false}],[{\"text\":\"Two\",\"request_contact\":false,\"request_location\":false}]],\"one_time_keyboard\":true,\"resize_keyboard\":true}"
+            }
+        },
+        {
+            "id": "shared:button:url-default",
+            "payload": {
+                "text": "Open",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"Laravel\",\"url\":\"https:\\/\\/laravel.com\"}]]}"
+            }
+        },
+        {
+            "id": "shared:button:url-styled-and-emoji",
+            "payload": {
+                "text": "Open",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"Delete\",\"url\":\"https:\\/\\/example.com\",\"style\":\"danger\",\"icon_custom_emoji_id\":\"5368324170671202286\"}]]}"
+            }
+        },
+        {
+            "id": "shared:button:callback-and-columns",
+            "payload": {
+                "text": "Choose",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"Confirm\",\"callback_data\":\"confirm_action\",\"style\":\"success\"},{\"text\":\"Info\",\"callback_data\":\"info_action\",\"style\":\"primary\",\"icon_custom_emoji_id\":\"5368324170671202286\"}],[{\"text\":\"Cancel\",\"callback_data\":\"cancel_action\"}]]}"
+            }
+        },
+        {
+            "id": "shared:button:web-app",
+            "payload": {
+                "text": "App",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"Launch\",\"web_app\":{\"url\":\"https:\\/\\/app.example.com\"},\"style\":\"primary\",\"icon_custom_emoji_id\":\"12345\"}]]}"
+            }
+        },
+        {
+            "id": "shared:button:disabled",
+            "payload": {
+                "text": "Wait",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"Unavailable\",\"disabled\":{},\"style\":\"danger\",\"icon_custom_emoji_id\":\"99999\"}]]}"
+            }
+        },
+        {
+            "id": "shared:button:zero-columns-clamped",
+            "payload": {
+                "text": "Clamp",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"A\",\"url\":\"https:\\/\\/a.example\"}],[{\"text\":\"B\",\"url\":\"https:\\/\\/b.example\"}]]}"
+            }
+        },
+        {
+            "id": "shared:force-reply:after-inline-buttons",
+            "payload": {
+                "text": "Reply",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"Docs\",\"url\":\"https:\\/\\/example.com\"}]],\"force_reply\":true}"
+            }
+        },
+        {
+            "id": "shared:force-reply:before-keyboard",
+            "payload": {
+                "text": "Reply",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"keyboard\":[[{\"text\":\"Yes\",\"request_contact\":false,\"request_location\":false}]],\"one_time_keyboard\":true,\"resize_keyboard\":true,\"force_reply\":true}"
+            }
+        },
+        {
+            "id": "shared:force-reply:false",
+            "payload": {
+                "text": "Reply",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"Docs\",\"url\":\"https:\\/\\/example.com\"}]],\"force_reply\":false}"
+            }
+        },
+        {
+            "id": "shared:force-reply:without-markup",
+            "payload": {
+                "text": "Reply",
+                "parse_mode": "Markdown"
+            }
+        },
+        {
+            "id": "shared:force-reply:non-button-markup",
+            "payload": {
+                "text": "Reply",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"remove_keyboard\":true}"
+            }
+        },
+        {
+            "id": "shared:send-options:all",
+            "payload": {
+                "text": "Options",
+                "parse_mode": "Markdown",
+                "chat_id": 12345,
+                "disable_notification": true,
+                "business_connection_id": "biz-123",
+                "message_thread_id": 10,
+                "direct_messages_topic_id": 11,
+                "protect_content": true,
+                "allow_paid_broadcast": true,
+                "message_effect_id": "effect-123",
+                "reply_parameters": "{\"message_id\":99}",
+                "suggested_post_parameters": "{\"price\":100}"
+            }
+        },
+        {
+            "id": "shared:ephemeral:merged",
+            "payload": {
+                "text": "Secret",
+                "parse_mode": "Markdown",
+                "ephemeral_message_parameters": "{\"custom\":1,\"receiver_user_id\":42,\"callback_query_id\":\"cbq-7\",\"replace_callback_query_message\":true}"
+            }
+        },
+        {
+            "id": "shared:options:merge",
+            "payload": {
+                "text": "Hello",
+                "parse_mode": "Markdown",
+                "chat_id": 12345,
+                "disable_web_page_preview": true,
+                "foo": "bar"
+            }
+        },
+        {
+            "id": "shared:token:state",
+            "without_token": false,
+            "with_token": true
+        },
+        {
+            "id": "shared:send-when:conditions",
+            "default": true,
+            "bool_true": true,
+            "bool_false": false,
+            "closure_true": true,
+            "closure_false": false
+        },
+        {
+            "id": "shared:conditionable:when",
+            "payload": {
+                "text": "Hello",
+                "parse_mode": "Markdown",
+                "reply_markup": "{\"inline_keyboard\":[[{\"text\":\"One\",\"url\":\"https:\\/\\/one.example\"}]]}"
+            }
+        }
+    ]
+}

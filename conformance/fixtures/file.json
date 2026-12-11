@@ -1,0 +1,184 @@
+{
+    "cases": [
+        {
+            "id": "file:create:empty",
+            "payload": {
+                "caption": "",
+                "parse_mode": "Markdown"
+            },
+            "type": "document",
+            "has_file": false
+        },
+        {
+            "id": "file:url:document",
+            "payload": {
+                "caption": "Spec",
+                "parse_mode": "Markdown",
+                "chat_id": 12345,
+                "document": "https://example.com/spec.pdf"
+            },
+            "type": "document",
+            "has_file": false
+        },
+        {
+            "id": "file:file-id:photo",
+            "payload": {
+                "caption": "Look",
+                "parse_mode": "Markdown",
+                "chat_id": 12345,
+                "photo": "AgACAgIAAxkBAAIB_123-abc"
+            },
+            "type": "photo",
+            "has_file": false
+        },
+        {
+            "id": "file:explicit-file-id-and-url",
+            "file_id_payload": {
+                "caption": "By ID",
+                "parse_mode": "Markdown",
+                "audio": "ABC_123-xyz"
+            },
+            "url_payload": {
+                "caption": "By URL",
+                "parse_mode": "Markdown",
+                "video": "https://example.com/clip.mp4"
+            },
+            "invalid_file_id": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Invalid file identifier: not/valid"
+            },
+            "invalid_url": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Invalid file identifier: not a url"
+            },
+            "invalid_type": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Invalid file type: unknown_type. Supported types: document, photo, audio, video, animation, voice, video_note, sticker, live_photo."
+            },
+            "invalid_identifier": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Invalid file identifier: invalid/path/with/slashes"
+            }
+        },
+        {
+            "id": "file:all-type-helpers",
+            "photo": {
+                "caption": "c",
+                "parse_mode": "Markdown",
+                "photo": "https://example.com/p.jpg"
+            },
+            "audio": {
+                "caption": "c",
+                "parse_mode": "Markdown",
+                "audio": "https://example.com/a.mp3"
+            },
+            "document": {
+                "caption": "c",
+                "parse_mode": "Markdown",
+                "document": "https://example.com/d.pdf"
+            },
+            "video": {
+                "caption": "c",
+                "parse_mode": "Markdown",
+                "video": "https://example.com/v.mp4"
+            },
+            "animation": {
+                "caption": "c",
+                "parse_mode": "Markdown",
+                "animation": "https://example.com/g.gif"
+            },
+            "voice": {
+                "caption": "c",
+                "parse_mode": "Markdown",
+                "voice": "https://example.com/v.ogg"
+            },
+            "video_note": {
+                "parse_mode": "Markdown",
+                "video_note": "https://example.com/vn.mp4"
+            },
+            "sticker": {
+                "parse_mode": "Markdown",
+                "sticker": "https://example.com/s.webp"
+            },
+            "live_photo": {
+                "caption": "c",
+                "parse_mode": "Markdown",
+                "live_photo": "https://example.com/lp.jpg"
+            }
+        },
+        {
+            "id": "file:caption-options",
+            "payload": {
+                "caption": "Caption",
+                "parse_mode": "Markdown",
+                "photo": "https://example.com/p.jpg",
+                "caption_entities": "[{\"offset\":0,\"length\":7,\"type\":\"italic\"}]",
+                "show_caption_above_media": true
+            }
+        },
+        {
+            "id": "file:multipart:raw-bytes-with-filename",
+            "payload": [
+                {
+                    "name": "caption",
+                    "contents": "Attached"
+                },
+                {
+                    "name": "parse_mode",
+                    "contents": "Markdown"
+                },
+                {
+                    "name": "chat_id",
+                    "contents": 12345
+                },
+                {
+                    "name": "document",
+                    "contents": "Hello Text Content",
+                    "filename": "hello.txt"
+                }
+            ],
+            "has_file": true
+        },
+        {
+            "id": "file:multipart:local-file",
+            "payload": [
+                {
+                    "name": "caption",
+                    "contents": "From disk"
+                },
+                {
+                    "name": "parse_mode",
+                    "contents": "Markdown"
+                },
+                {
+                    "name": "chat_id",
+                    "contents": 12345
+                },
+                {
+                    "name": "document",
+                    "contents": "Sample file bytes for Telegram parity",
+                    "filename": "sample.txt"
+                }
+            ],
+            "has_file": true
+        },
+        {
+            "id": "file:multipart:strips-caption-for-video-note",
+            "payload": [
+                {
+                    "name": "parse_mode",
+                    "contents": "Markdown"
+                },
+                {
+                    "name": "video_note",
+                    "contents": "video-bytes",
+                    "filename": "note.mp4"
+                }
+            ]
+        }
+    ]
+}

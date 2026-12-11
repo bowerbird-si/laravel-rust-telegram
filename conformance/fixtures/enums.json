@@ -1,0 +1,73 @@
+{
+    "cases": [
+        {
+            "id": "enum:parse-mode:cases",
+            "cases": [
+                {
+                    "name": "Markdown",
+                    "value": "Markdown"
+                },
+                {
+                    "name": "HTML",
+                    "value": "HTML"
+                },
+                {
+                    "name": "MarkdownV2",
+                    "value": "MarkdownV2"
+                }
+            ]
+        },
+        {
+            "id": "enum:file-type:cases",
+            "cases": [
+                {
+                    "name": "Document",
+                    "value": "document"
+                },
+                {
+                    "name": "Photo",
+                    "value": "photo"
+                },
+                {
+                    "name": "Audio",
+                    "value": "audio"
+                },
+                {
+                    "name": "Video",
+                    "value": "video"
+                },
+                {
+                    "name": "Animation",
+                    "value": "animation"
+                },
+                {
+                    "name": "Voice",
+                    "value": "voice"
+                },
+                {
+                    "name": "VideoNote",
+                    "value": "video_note"
+                },
+                {
+                    "name": "Sticker",
+                    "value": "sticker"
+                },
+                {
+                    "name": "LivePhoto",
+                    "value": "live_photo"
+                }
+            ],
+            "to_array": {
+                "Document": "document",
+                "Photo": "photo",
+                "Audio": "audio",
+                "Video": "video",
+                "Animation": "animation",
+                "Voice": "voice",
+                "VideoNote": "video_note",
+                "Sticker": "sticker",
+                "LivePhoto": "live_photo"
+            }
+        }
+    ]
+}

@@ -1,0 +1,59 @@
+{
+    "cases": [
+        {
+            "id": "media-group:remote-items-with-parse-mode",
+            "payload": {
+                "chat_id": 12345,
+                "media": "[{\"type\":\"photo\",\"media\":\"https:\\/\\/example.com\\/one.jpg\",\"caption\":\"First\",\"parse_mode\":\"Markdown\"},{\"type\":\"video\",\"media\":\"https:\\/\\/example.com\\/clip.mp4\",\"caption\":\"Clip\",\"parse_mode\":\"Markdown\"},{\"type\":\"audio\",\"media\":\"https:\\/\\/example.com\\/tune.mp3\"},{\"type\":\"document\",\"media\":\"https:\\/\\/example.com\\/spec.pdf\"},{\"type\":\"live_photo\",\"media\":\"https:\\/\\/example.com\\/live.jpg\",\"caption\":\"Live\",\"parse_mode\":\"Markdown\"}]"
+            },
+            "has_attachments": false
+        },
+        {
+            "id": "media-group:normal-omits-caption-parse-mode",
+            "payload": {
+                "chat_id": 12345,
+                "media": "[{\"type\":\"photo\",\"media\":\"https:\\/\\/example.com\\/one.jpg\",\"caption\":\"Plain caption\"}]"
+            }
+        },
+        {
+            "id": "media-group:allowed-payload-filtering",
+            "payload": {
+                "chat_id": 12345,
+                "business_connection_id": "biz-1",
+                "message_thread_id": 7,
+                "direct_messages_topic_id": 8,
+                "disable_notification": true,
+                "protect_content": true,
+                "allow_paid_broadcast": true,
+                "message_effect_id": "fx-1",
+                "reply_parameters": "{\"message_id\":10}",
+                "suggested_post_parameters": "{\"price\":5}",
+                "media": "[{\"type\":\"photo\",\"media\":\"https:\\/\\/example.com\\/one.jpg\"}]"
+            }
+        },
+        {
+            "id": "media-group:multipart-attachments",
+            "payload": [
+                {
+                    "name": "chat_id",
+                    "contents": 12345
+                },
+                {
+                    "name": "media",
+                    "contents": "[{\"type\":\"photo\",\"media\":\"attach:\\/\\/file0\",\"caption\":\"Uploaded\",\"parse_mode\":\"Markdown\"},{\"type\":\"document\",\"media\":\"attach:\\/\\/file1\"}]"
+                },
+                {
+                    "name": "file0",
+                    "contents": "raw-photo-bytes",
+                    "filename": "pic.jpg"
+                },
+                {
+                    "name": "file1",
+                    "contents": "raw-doc-bytes",
+                    "filename": "doc.txt"
+                }
+            ],
+            "has_attachments": true
+        }
+    ]
+}

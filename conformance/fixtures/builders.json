@@ -1,0 +1,105 @@
+{
+    "cases": [
+        {
+            "id": "location:full",
+            "payload": {
+                "latitude": 38.8951,
+                "longitude": -77.0364,
+                "chat_id": 12345,
+                "horizontal_accuracy": 10.5,
+                "live_period": 300,
+                "heading": 90,
+                "proximity_alert_radius": 500
+            }
+        },
+        {
+            "id": "location:string-coords",
+            "payload": {
+                "latitude": "38.8951",
+                "longitude": "-77.0364",
+                "chat_id": 12345
+            }
+        },
+        {
+            "id": "venue:full",
+            "payload": {
+                "latitude": 38.8951,
+                "longitude": -77.0364,
+                "title": "Grand Palace",
+                "address": "Bangkok, Thailand",
+                "chat_id": 12345,
+                "foursquare_id": "fsq-1",
+                "foursquare_type": "arts_entertainment/default",
+                "google_place_id": "gp-1",
+                "google_place_type": "tourist_attraction"
+            }
+        },
+        {
+            "id": "contact:full",
+            "payload": {
+                "phone_number": "+12025550123",
+                "chat_id": 12345,
+                "first_name": "Jane",
+                "last_name": "Placeholder",
+                "vcard": "BEGIN:VCARD"
+            }
+        },
+        {
+            "id": "dice:default-empty",
+            "payload": {
+                "chat_id": 12345
+            }
+        },
+        {
+            "id": "dice:with-emoji",
+            "payload": {
+                "emoji": "🎯",
+                "chat_id": 12345
+            }
+        },
+        {
+            "id": "poll:basic",
+            "payload": {
+                "question": "Favourite language?",
+                "chat_id": 12345,
+                "options": "[{\"text\":\"Rust\"},{\"text\":\"Go\"}]"
+            }
+        },
+        {
+            "id": "poll:full-quiz",
+            "payload": {
+                "question": "2 + 2 = ?",
+                "chat_id": 12345,
+                "options": "[{\"text\":\"3\"},{\"text\":\"4\",\"text_parse_mode\":\"HTML\"}]",
+                "description": "Math *check*",
+                "description_parse_mode": "Markdown",
+                "description_entities": "[{\"offset\":0,\"length\":4,\"type\":\"bold\"}]",
+                "explanation": "Four is correct",
+                "explanation_parse_mode": "HTML",
+                "explanation_entities": "[{\"offset\":0,\"length\":4,\"type\":\"italic\"}]",
+                "type": "quiz",
+                "correct_option_ids": "[1]",
+                "allows_revoting": true,
+                "shuffle_options": true,
+                "allow_adding_options": true,
+                "hide_results_until_closes": true,
+                "members_only": true,
+                "country_codes": "[\"NL\",\"BE\"]",
+                "is_anonymous": false,
+                "allows_multiple_answers": true,
+                "open_period": 120,
+                "close_date": 1800000000,
+                "media": "{\"type\":\"photo\",\"media\":\"https:\\/\\/example.com\\/q.jpg\"}",
+                "explanation_media": "{\"type\":\"photo\",\"media\":\"https:\\/\\/example.com\\/e.jpg\"}"
+            }
+        },
+        {
+            "id": "updates:builder",
+            "payload": {
+                "limit": 5,
+                "offset": -1,
+                "timeout": 2
+            }
+        }
+    ]
+}

@@ -1,0 +1,68 @@
+{
+    "cases": [
+        {
+            "id": "channel:plain-string-and-route",
+            "response": {
+                "ok": true,
+                "result": {
+                    "message_id": 10
+                }
+            },
+            "request": {
+                "method": "POST",
+                "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendMessage",
+                "content_type_kind": "application/x-www-form-urlencoded",
+                "form": {
+                    "text": "Hello from a plain string!",
+                    "parse_mode": "Markdown",
+                    "chat_id": "67890"
+                },
+                "raw_body": "text=Hello+from+a+plain+string%21&parse_mode=Markdown&chat_id=67890"
+            }
+        },
+        {
+            "id": "channel:skip-when-send-when-false",
+            "response": null,
+            "requests_sent": 0
+        },
+        {
+            "id": "channel:skip-when-no-recipient",
+            "response": null,
+            "requests_sent": 0
+        },
+        {
+            "id": "channel:token-override",
+            "request": {
+                "method": "POST",
+                "uri": "https://api.telegram.org/bot999999:OVERRIDE-TOKEN/sendMessage",
+                "content_type_kind": "application/x-www-form-urlencoded",
+                "form": {
+                    "text": "Custom bot",
+                    "parse_mode": "Markdown",
+                    "chat_id": "12345"
+                },
+                "raw_body": "text=Custom+bot&parse_mode=Markdown&chat_id=12345"
+            }
+        },
+        {
+            "id": "channel:failure-dispatches-event-and-rethrows",
+            "outcome": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Telegram responded with an error `400 - chat not found`"
+            },
+            "events": [
+                {
+                    "channel": "telegram",
+                    "to": 12345,
+                    "request": {
+                        "text": "Boom",
+                        "parse_mode": "Markdown",
+                        "chat_id": 12345
+                    },
+                    "exception_message": "Telegram responded with an error `400 - chat not found`"
+                }
+            ]
+        }
+    ]
+}

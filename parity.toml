@@ -5,7 +5,7 @@ schema = 1
 [upstream]
 package = "laravel-notification-channels/telegram"
 version = "8.0.0"
-commit = "eea15cb6275aeb03bcba3481a3dde05bfb105800"     # the full commit SHA of that release
+commit = "eea15cb6275aeb03bcba3481a3dde05bfb105800"
 license = "MIT"
 url = "https://github.com/laravel-notification-channels/telegram"
 
@@ -15,6 +15,10 @@ image = "dunglas/frankenphp:1.13.1-php8.5-bookworm@sha256:0e36938ef0ec00d872c1cb
 php = "8.5"
 
 [environment.packages]
+"guzzlehttp/guzzle" = "8.7.0"
+"illuminate/events" = "13.46.0"
+"illuminate/notifications" = "13.46.0"
+"illuminate/support" = "13.46.0"
 "laravel-notification-channels/telegram" = "8.0.0"
 
 [regenerate]
@@ -23,19 +27,394 @@ command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 0
+count = 93
 source = "self"
 
 [parity]
 level = "partial"
 verified = 2026-12-11
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
+# ------------------------------------------------------------------------------
+# Enums
+# ------------------------------------------------------------------------------
+
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of laravel-notification-channels/telegram"
+id = "enum.parse_mode"
+upstream = "ParseMode enum (Markdown, HTML, MarkdownV2)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::enums_match_php",
+  "conformance/fixtures/enums.json#enum:parse-mode:cases",
+]
+
+[[ability]]
+id = "enum.file_type"
+upstream = "FileType enum (9 file types and FileType::toArray)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::enums_match_php",
+  "conformance/fixtures/enums.json#enum:file-type:cases",
+]
+
+# ------------------------------------------------------------------------------
+# Shared logic (HasSharedLogic / TelegramBase)
+# ------------------------------------------------------------------------------
+
+[[ability]]
+id = "shared.to"
+upstream = "HasSharedLogic::to(int|string) and toNotGiven()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
+  "conformance/fixtures/shared.json#shared:to:int",
+  "conformance/fixtures/shared.json#shared:to:string",
+  "conformance/fixtures/shared.json#shared:to:not-given",
+]
+
+[[ability]]
+id = "shared.parse_mode"
+upstream = "HasSharedLogic::parseMode(ParseMode|string) and normal()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
+  "conformance/fixtures/shared.json#shared:parse-mode:enum-html",
+  "conformance/fixtures/shared.json#shared:parse-mode:enum-markdown-v2",
+  "conformance/fixtures/shared.json#shared:parse-mode:string",
+  "conformance/fixtures/shared.json#shared:normal",
+]
+
+[[ability]]
+id = "shared.keyboard"
+upstream = "HasSharedLogic::keyboard() and keyboardMarkup()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
+  "conformance/fixtures/shared.json#shared:keyboard:default",
+  "conformance/fixtures/shared.json#shared:keyboard:contact-and-location",
+  "conformance/fixtures/shared.json#shared:keyboard:zero-columns-clamped",
+]
+
+[[ability]]
+id = "shared.inline_buttons"
+upstream = "HasSharedLogic::button(), buttonWithCallback(), buttonWithWebApp(), disabledButton()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
+  "conformance/fixtures/shared.json#shared:button:url-default",
+  "conformance/fixtures/shared.json#shared:button:url-styled-and-emoji",
+  "conformance/fixtures/shared.json#shared:button:callback-and-columns",
+  "conformance/fixtures/shared.json#shared:button:web-app",
+  "conformance/fixtures/shared.json#shared:button:disabled",
+  "conformance/fixtures/shared.json#shared:button:zero-columns-clamped",
+]
+
+[[ability]]
+id = "shared.force_reply"
+upstream = "HasSharedLogic::forceReply(bool)"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
+  "conformance/fixtures/shared.json#shared:force-reply:after-inline-buttons",
+  "conformance/fixtures/shared.json#shared:force-reply:before-keyboard",
+  "conformance/fixtures/shared.json#shared:force-reply:false",
+  "conformance/fixtures/shared.json#shared:force-reply:without-markup",
+  "conformance/fixtures/shared.json#shared:force-reply:non-button-markup",
+]
+
+[[ability]]
+id = "shared.send_options"
+upstream = "HasSharedLogic::disableNotification(), businessConnectionId(), messageThreadId(), directMessagesTopicId(), protectContent(), allowPaidBroadcast(), messageEffectId(), replyParameters(), suggestedPostParameters()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
+  "conformance/fixtures/shared.json#shared:send-options:all",
+]
+
+[[ability]]
+id = "shared.ephemeral"
+upstream = "HasSharedLogic::ephemeralMessageParameters(), receiverUserId(), callbackQueryId(), replaceCallbackQueryMessage()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
+  "conformance/fixtures/shared.json#shared:ephemeral:merged",
+]
+
+[[ability]]
+id = "shared.token_options_and_conditions"
+upstream = "HasSharedLogic::token(), hasToken(), options(), sendWhen(), canSend(), Conditionable::when()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
+  "conformance/fixtures/shared.json#shared:options:merge",
+  "conformance/fixtures/shared.json#shared:token:state",
+  "conformance/fixtures/shared.json#shared:send-when:conditions",
+  "conformance/fixtures/shared.json#shared:conditionable:when",
+]
+
+[[ability]]
+id = "shared.on_error"
+upstream = "HasSharedLogic::onError(callable)"
+status = "diverged"
+core = false
+reason = "Laravel for Rust notification payloads must be Serialize + Deserialize for queued delivery and cannot hold closures. Listen for NotificationFailed events or handle the Result returned by direct sends instead."
+
+# ------------------------------------------------------------------------------
+# Text messages (TelegramMessage)
+# ------------------------------------------------------------------------------
+
+[[ability]]
+id = "message.create_and_content"
+upstream = "TelegramMessage::create(), content(), line(), lineIf(), entities(), linkPreviewOptions()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::messages_and_chunking_match_php",
+  "conformance/fixtures/message.json#message:create:empty",
+  "conformance/fixtures/message.json#message:create:content",
+  "conformance/fixtures/message.json#message:content:with-limit",
+  "conformance/fixtures/message.json#message:line-and-line-if",
+  "conformance/fixtures/message.json#message:entities-and-link-preview",
+]
+
+[[ability]]
+id = "message.escaping"
+upstream = "TelegramMessage::escapedLine(), escapeMarkdown(), escapeLegacyMarkdown()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::messages_and_chunking_match_php",
+  "conformance/fixtures/message.json#message:escaped-line:markdown-legacy",
+  "conformance/fixtures/message.json#message:escaped-line:markdown-v2",
+  "conformance/fixtures/message.json#message:escaped-line:html",
+  "conformance/fixtures/message.json#message:escaped-line:normal",
+  "conformance/fixtures/message.json#message:escape-markdown:all-special",
+]
+
+[[ability]]
+id = "message.chunking"
+upstream = "TelegramMessage::chunk(), shouldChunk(), chunked delivery with reply_markup on final chunk"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::messages_and_chunking_match_php",
+  "conformance/fixtures/message.json#message:chunk:short-no-split",
+  "conformance/fixtures/message.json#message:chunk:multibyte-utf8",
+  "conformance/fixtures/message.json#message:chunk:newline-over-space",
+  "conformance/fixtures/message.json#message:chunk:space-over-hard-split",
+  "conformance/fixtures/message.json#message:chunk:delimiter-on-boundary",
+  "conformance/fixtures/message.json#message:chunk:delimiter-free-tail",
+  "conformance/fixtures/message.json#message:chunk:single-char",
+  "conformance/fixtures/message.json#message:chunk:reply-markup-last-only",
+  "conformance/fixtures/message.json#message:chunk:clamp-over-4096",
+]
+
+[[ability]]
+id = "message.view"
+upstream = "TelegramMessage::view(), TelegramFile::view(), TelegramRichMessage::view()"
+status = "diverged"
+core = false
+reason = "Template rendering in Laravel for Rust is decoupled from notification builders. Render the template first (for example with oxblade or laravel::view) and pass the rendered string to content() or html()."
+
+# ------------------------------------------------------------------------------
+# File messages (TelegramFile)
+# ------------------------------------------------------------------------------
+
+[[ability]]
+id = "file.builder_and_helpers"
+upstream = "TelegramFile::create(), content(), file(), fileId(), url(), photo(), audio(), document(), video(), animation(), voice(), videoNote(), sticker(), livePhoto(), captionEntities(), showCaptionAboveMedia()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::files_match_php",
+  "conformance/fixtures/file.json#file:create:empty",
+  "conformance/fixtures/file.json#file:url:document",
+  "conformance/fixtures/file.json#file:file-id:photo",
+  "conformance/fixtures/file.json#file:explicit-file-id-and-url",
+  "conformance/fixtures/file.json#file:all-type-helpers",
+  "conformance/fixtures/file.json#file:caption-options",
+]
+
+[[ability]]
+id = "file.multipart_and_caption_stripping"
+upstream = "TelegramFile::hasFile(), toMultipart(), caption stripping for VideoNote and Sticker"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::files_match_php",
+  "conformance/fixtures/file.json#file:multipart:raw-bytes-with-filename",
+  "conformance/fixtures/file.json#file:multipart:local-file",
+  "conformance/fixtures/file.json#file:multipart:strips-caption-for-video-note",
+]
+
+# ------------------------------------------------------------------------------
+# Other message builders
+# ------------------------------------------------------------------------------
+
+[[ability]]
+id = "location.builder"
+upstream = "TelegramLocation::create(), latitude(), longitude(), horizontalAccuracy(), livePeriod(), heading(), proximityAlertRadius()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::builders_match_php",
+  "conformance/fixtures/builders.json#location:full",
+  "conformance/fixtures/builders.json#location:string-coords",
+]
+
+[[ability]]
+id = "venue.builder"
+upstream = "TelegramVenue::create(), latitude(), longitude(), title(), address(), foursquareId(), foursquareType(), googlePlaceId(), googlePlaceType()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::builders_match_php",
+  "conformance/fixtures/builders.json#venue:full",
+]
+
+[[ability]]
+id = "contact.builder"
+upstream = "TelegramContact::create(), phoneNumber(), firstName(), lastName(), vCard()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::builders_match_php",
+  "conformance/fixtures/builders.json#contact:full",
+]
+
+[[ability]]
+id = "dice.builder"
+upstream = "TelegramDice::create(), emoji()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::builders_match_php",
+  "conformance/fixtures/builders.json#dice:default-empty",
+  "conformance/fixtures/builders.json#dice:with-emoji",
+]
+
+[[ability]]
+id = "poll.builder"
+upstream = "TelegramPoll::create(), question(), choices(), description*(), explanation*(), type(), quiz(), voting flags, countryCodes(), openPeriod(), closeDate(), media(), explanationMedia()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::builders_match_php",
+  "conformance/fixtures/builders.json#poll:basic",
+  "conformance/fixtures/builders.json#poll:full-quiz",
+]
+
+[[ability]]
+id = "media_group.builder"
+upstream = "TelegramMediaGroup::create(), photo(), video(), audio(), document(), livePhoto(), hasAttachments(), allowedPayload(), multipart uploads"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::media_groups_match_php",
+  "conformance/fixtures/media_group.json#media-group:remote-items-with-parse-mode",
+  "conformance/fixtures/media_group.json#media-group:normal-omits-caption-parse-mode",
+  "conformance/fixtures/media_group.json#media-group:allowed-payload-filtering",
+  "conformance/fixtures/media_group.json#media-group:multipart-attachments",
+]
+
+[[ability]]
+id = "rich_message.builder"
+upstream = "TelegramRichMessage::create(), markdown(), html(), rtl(), skipEntityDetection(), media(), all 22 block builders, getRichMessage()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::rich_messages_and_drafts_match_php",
+  "conformance/fixtures/rich_message.json#rich-message:empty",
+  "conformance/fixtures/rich_message.json#rich-message:content-flags-and-media",
+  "conformance/fixtures/rich_message.json#rich-message:all-blocks",
+]
+
+[[ability]]
+id = "rich_message_draft.builder_and_finalize"
+upstream = "TelegramRichMessageDraft::create(), draftId(), canStop(), keepOnStop(), send(), finalize()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::rich_messages_and_drafts_match_php",
+  "conformance/fixtures/rich_message.json#rich-message-draft:builder-and-errors",
+  "conformance/fixtures/rich_message.json#rich-message-draft:send-and-finalize-wire",
+]
+
+[[ability]]
+id = "updates.builder"
+upstream = "TelegramUpdates::create(), limit(), latest(), options(), get()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::builders_match_php",
+  "conformance/fixtures/builders.json#updates:builder",
+]
+
+# ------------------------------------------------------------------------------
+# HTTP Client (Telegram)
+# ------------------------------------------------------------------------------
+
+[[ability]]
+id = "client.endpoints_and_encoding"
+upstream = "Telegram client config, all 19 Bot API endpoints, form_params JSON encoding, multipart encoding"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::client_endpoints_errors_and_retries_match_php",
+  "crates/laravel-rust-telegram-core/tests/client.rs::multipart_file_and_edit_media_send_multipart_content_type",
+  "conformance/fixtures/client.json#client:config:base-uri",
+  "conformance/fixtures/client.json#client:endpoints:all",
+]
+
+[[ability]]
+id = "client.errors_and_retries"
+upstream = "Telegram 429 retry_after handling, CouldNotSendNotification errors, decodeResponse(), token redaction"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-telegram-core/tests/conformance.rs::client_endpoints_errors_and_retries_match_php",
+  "crates/laravel-rust-telegram-core/tests/client.rs::bot_token_is_redacted_from_transport_errors_api_errors_and_debug",
+  "conformance/fixtures/client.json#client:error:missing-token",
+  "conformance/fixtures/client.json#client:error:400-description",
+  "conformance/fixtures/client.json#client:error:400-no-description",
+  "conformance/fixtures/client.json#client:error:400-invalid-json",
+  "conformance/fixtures/client.json#client:error:502-server",
+  "conformance/fixtures/client.json#client:retry:429-recovers",
+  "conformance/fixtures/client.json#client:retry:429-default-delay",
+  "conformance/fixtures/client.json#client:retry:429-malformed-delay",
+  "conformance/fixtures/client.json#client:retry:429-exhausted",
+  "conformance/fixtures/client.json#client:retry:429-above-cap",
+  "conformance/fixtures/client.json#client:decode-response",
+]
+
+# ------------------------------------------------------------------------------
+# Laravel adapter (Channel, ServiceProvider, Facade)
+# ------------------------------------------------------------------------------
+
+[[ability]]
+id = "channel.send_and_routing"
+upstream = "TelegramChannel::send(), routeNotificationFor('telegram'), plain string coercion, sendWhen skip, per-message token override, NotificationFailed event"
 status = "planned"
 core = true
+
+[[ability]]
+id = "provider.config_and_registration"
+upstream = "TelegramServiceProvider configuration (token, base_uri, timeouts) and channel registration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "facade.telegram"
+upstream = "NotificationChannels\\Telegram\\Facades\\Telegram static facade"
+status = "diverged"
+core = false
+reason = "Laravel for Rust resolves services from the container with laravel::resolve::<Telegram>() instead of static facades."

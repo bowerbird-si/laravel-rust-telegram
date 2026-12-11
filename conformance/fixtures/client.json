@@ -1,0 +1,408 @@
+{
+    "cases": [
+        {
+            "id": "client:config:base-uri",
+            "default_base_uri": "https://api.telegram.org",
+            "trimmed_base_uri": "https://example.com",
+            "default_timeout": 30,
+            "default_connect_timeout": 10
+        },
+        {
+            "id": "client:endpoints:all",
+            "calls": [
+                {
+                    "method": "sendMessage",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendMessage",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "text": "Hello",
+                            "reply_parameters": "{\"message_id\":99}"
+                        },
+                        "raw_body": "chat_id=12345&text=Hello&reply_parameters=%7B%22message_id%22%3A99%7D"
+                    }
+                },
+                {
+                    "method": "sendFile",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendPhoto",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "photo": "https://example.com/p.jpg"
+                        },
+                        "raw_body": "chat_id=12345&photo=https%3A%2F%2Fexample.com%2Fp.jpg"
+                    }
+                },
+                {
+                    "method": "sendFile",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendVideoNote",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "video_note": "https://example.com/v.mp4"
+                        },
+                        "raw_body": "chat_id=12345&video_note=https%3A%2F%2Fexample.com%2Fv.mp4"
+                    }
+                },
+                {
+                    "method": "sendFile",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendLivePhoto",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "live_photo": "https://example.com/l.jpg"
+                        },
+                        "raw_body": "chat_id=12345&live_photo=https%3A%2F%2Fexample.com%2Fl.jpg"
+                    }
+                },
+                {
+                    "method": "sendRichMessage",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendRichMessage",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "rich_message": "{}"
+                        },
+                        "raw_body": "chat_id=12345&rich_message=%7B%7D"
+                    }
+                },
+                {
+                    "method": "sendRichMessageDraft",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendRichMessageDraft",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "draft_id": "1",
+                            "rich_message": "{}"
+                        },
+                        "raw_body": "chat_id=12345&draft_id=1&rich_message=%7B%7D"
+                    }
+                },
+                {
+                    "method": "sendPoll",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendPoll",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "question": "Q?"
+                        },
+                        "raw_body": "chat_id=12345&question=Q%3F"
+                    }
+                },
+                {
+                    "method": "sendContact",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendContact",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "phone_number": "+10000000000"
+                        },
+                        "raw_body": "chat_id=12345&phone_number=%2B10000000000"
+                    }
+                },
+                {
+                    "method": "getUpdates",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/getUpdates",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "limit": "5",
+                            "offset": "-1"
+                        },
+                        "raw_body": "limit=5&offset=-1"
+                    }
+                },
+                {
+                    "method": "sendLocation",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendLocation",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "latitude": "1.5",
+                            "longitude": "2.5"
+                        },
+                        "raw_body": "chat_id=12345&latitude=1.5&longitude=2.5"
+                    }
+                },
+                {
+                    "method": "sendVenue",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendVenue",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "title": "T",
+                            "address": "A"
+                        },
+                        "raw_body": "chat_id=12345&title=T&address=A"
+                    }
+                },
+                {
+                    "method": "sendDice",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendDice",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "emoji": "🎯"
+                        },
+                        "raw_body": "chat_id=12345&emoji=%F0%9F%8E%AF"
+                    }
+                },
+                {
+                    "method": "sendMediaGroup",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendMediaGroup",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "media": "[]"
+                        },
+                        "raw_body": "chat_id=12345&media=%5B%5D"
+                    }
+                },
+                {
+                    "method": "sendChatAction",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendChatAction",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "action": "typing"
+                        },
+                        "raw_body": "chat_id=12345&action=typing"
+                    }
+                },
+                {
+                    "method": "editMessageText",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/editMessageText",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "message_id": "1",
+                            "text": "Updated"
+                        },
+                        "raw_body": "chat_id=12345&message_id=1&text=Updated"
+                    }
+                },
+                {
+                    "method": "editMessageCaption",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/editMessageCaption",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "message_id": "1",
+                            "caption": "Cap"
+                        },
+                        "raw_body": "chat_id=12345&message_id=1&caption=Cap"
+                    }
+                },
+                {
+                    "method": "editMessageMedia",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/editMessageMedia",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "message_id": "1",
+                            "media": "{\"type\":\"photo\",\"media\":\"id\"}"
+                        },
+                        "raw_body": "chat_id=12345&message_id=1&media=%7B%22type%22%3A%22photo%22%2C%22media%22%3A%22id%22%7D"
+                    }
+                },
+                {
+                    "method": "editMessageReplyMarkup",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/editMessageReplyMarkup",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "message_id": "1",
+                            "reply_markup": "{}"
+                        },
+                        "raw_body": "chat_id=12345&message_id=1&reply_markup=%7B%7D"
+                    }
+                },
+                {
+                    "method": "stopPoll",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/stopPoll",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "message_id": "1"
+                        },
+                        "raw_body": "chat_id=12345&message_id=1"
+                    }
+                },
+                {
+                    "method": "deleteMessage",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/deleteMessage",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "message_id": "1"
+                        },
+                        "raw_body": "chat_id=12345&message_id=1"
+                    }
+                },
+                {
+                    "method": "deleteMessages",
+                    "request": {
+                        "method": "POST",
+                        "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/deleteMessages",
+                        "content_type_kind": "application/x-www-form-urlencoded",
+                        "form": {
+                            "chat_id": "12345",
+                            "message_ids": "[1,2]"
+                        },
+                        "raw_body": "chat_id=12345&message_ids=%5B1%2C2%5D"
+                    }
+                }
+            ]
+        },
+        {
+            "id": "client:error:missing-token",
+            "outcome": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "You must provide your telegram bot token to make any API requests."
+            }
+        },
+        {
+            "id": "client:error:400-description",
+            "status": 400,
+            "body": "{\"ok\":false,\"description\":\"chat not found\"}",
+            "outcome": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Telegram responded with an error `400 - chat not found`"
+            }
+        },
+        {
+            "id": "client:error:400-no-description",
+            "status": 400,
+            "body": "{\"ok\":false}",
+            "outcome": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Telegram responded with an error `400 - no description given`"
+            }
+        },
+        {
+            "id": "client:error:400-invalid-json",
+            "status": 400,
+            "body": "{invalid json",
+            "outcome": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Telegram responded with an error `400 - no description given`"
+            }
+        },
+        {
+            "id": "client:error:502-server",
+            "status": 502,
+            "body": "{\"ok\":false,\"description\":\"Bad Gateway\"}",
+            "outcome": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Telegram responded with an error `502 - Bad Gateway`"
+            }
+        },
+        {
+            "id": "client:retry:429-recovers",
+            "attempts": 2,
+            "sleeps": [
+                0
+            ],
+            "response": {
+                "ok": true,
+                "result": {
+                    "message_id": 7
+                }
+            }
+        },
+        {
+            "id": "client:retry:429-default-delay",
+            "attempts": 2,
+            "sleeps": [
+                1
+            ]
+        },
+        {
+            "id": "client:retry:429-malformed-delay",
+            "attempts": 2,
+            "sleeps": [
+                1
+            ]
+        },
+        {
+            "id": "client:retry:429-exhausted",
+            "attempts": 2,
+            "sleeps": [
+                0
+            ],
+            "outcome": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Telegram responded with an error `429 - Too Many Requests: retry after 0`"
+            }
+        },
+        {
+            "id": "client:retry:429-above-cap",
+            "attempts": 1,
+            "sleeps": [],
+            "outcome": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Telegram responded with an error `429 - Too Many Requests: retry after 3600`"
+            }
+        },
+        {
+            "id": "client:decode-response",
+            "valid": {
+                "ok": true,
+                "result": {
+                    "message_id": 123
+                }
+            },
+            "invalid": {
+                "ok": false,
+                "exception": "JsonException",
+                "message": "Syntax error"
+            }
+        }
+    ]
+}

@@ -1,0 +1,23 @@
+{
+    "php": "8.5",
+    "generator": "conformance/php/generate.php",
+    "packages": {
+        "guzzlehttp/guzzle": "8.7.0",
+        "illuminate/events": "13.46.0",
+        "illuminate/notifications": "13.46.0",
+        "illuminate/support": "13.46.0",
+        "laravel-notification-channels/telegram": "8.0.0"
+    },
+    "cases": 93,
+    "files": [
+        "enums.json",
+        "shared.json",
+        "message.json",
+        "file.json",
+        "builders.json",
+        "media_group.json",
+        "rich_message.json",
+        "client.json",
+        "channel.json"
+    ]
+}

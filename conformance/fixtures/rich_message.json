@@ -1,0 +1,93 @@
+{
+    "cases": [
+        {
+            "id": "rich-message:empty",
+            "payload": {
+                "rich_message": "{}"
+            }
+        },
+        {
+            "id": "rich-message:content-flags-and-media",
+            "payload": {
+                "chat_id": 12345,
+                "rich_message": "{\"markdown\":\"# Hello\",\"html\":\"<h1>Hello<\\/h1>\",\"is_rtl\":true,\"skip_entity_detection\":true,\"media\":[{\"id\":\"hero_1\",\"media\":{\"type\":\"photo\",\"media\":\"https:\\/\\/example.com\\/a.jpg\"}}]}"
+            },
+            "invalid_media_empty": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Invalid rich message media identifier: . It must be 1-64 characters long and contain only letters, digits, underscores and hyphens."
+            },
+            "invalid_media_chars": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Invalid rich message media identifier: bad/id. It must be 1-64 characters long and contain only letters, digits, underscores and hyphens."
+            },
+            "invalid_media_long": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Invalid rich message media identifier: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. It must be 1-64 characters long and contain only letters, digits, underscores and hyphens."
+            }
+        },
+        {
+            "id": "rich-message:all-blocks",
+            "payload": {
+                "chat_id": 12345,
+                "rich_message": "{\"blocks\":[{\"type\":\"paragraph\",\"text\":\"Simple paragraph\"},{\"type\":\"heading\",\"text\":\"Title\",\"size\":2},{\"type\":\"pre\",\"text\":\"fn main() {}\",\"language\":\"rust\"},{\"type\":\"pre\",\"text\":\"plain code\"},{\"type\":\"footer\",\"text\":\"Footer text\"},{\"type\":\"divider\"},{\"type\":\"mathematical_expression\",\"expression\":\"E = mc^2\"},{\"type\":\"anchor\",\"name\":\"section-1\"},{\"type\":\"blockquote\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"Quoted text\"}],\"credit\":\"Author\"},{\"type\":\"expandable_blockquote\",\"text\":\"Long quote\",\"credit\":\"Source\"},{\"type\":\"pullquote\",\"text\":\"Highlight\",\"credit\":\"Credit\"},{\"type\":\"details\",\"summary\":\"Summary\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"Body\"}],\"is_open\":true},{\"type\":\"table\",\"cells\":[[{\"text\":\"Cell\"}]],\"is_bordered\":true,\"is_striped\":true,\"is_compact\":true,\"caption\":\"Table caption\"},{\"type\":\"list\",\"items\":[{\"blocks\":[{\"type\":\"paragraph\",\"text\":\"Item 1\"}]},{\"blocks\":[{\"type\":\"paragraph\",\"text\":\"Item 2\"}]}]},{\"type\":\"buttons\",\"buttons\":[{\"text\":\"Click\",\"url\":\"https:\\/\\/example.com\"}],\"align\":\"center\"},{\"type\":\"thinking\",\"text\":\"Reasoning...\"},{\"type\":\"map\",\"location\":{\"latitude\":52.3676,\"longitude\":4.9041},\"zoom\":12,\"width\":320,\"height\":240},{\"type\":\"photo\",\"photo\":{\"media\":\"https:\\/\\/example.com\\/p.jpg\"},\"caption\":{\"text\":\"Photo cap\"}},{\"type\":\"video\",\"video\":{\"media\":\"https:\\/\\/example.com\\/v.mp4\"}},{\"type\":\"audio\",\"audio\":{\"media\":\"https:\\/\\/example.com\\/a.mp3\"}},{\"type\":\"document\",\"document\":{\"media\":\"https:\\/\\/example.com\\/d.pdf\"}},{\"type\":\"animation\",\"animation\":{\"media\":\"https:\\/\\/example.com\\/g.gif\"}},{\"type\":\"voice_note\",\"voice_note\":{\"media\":\"https:\\/\\/example.com\\/vn.ogg\"}},{\"type\":\"collage\",\"items\":[]}]}"
+            }
+        },
+        {
+            "id": "rich-message-draft:builder-and-errors",
+            "payload": {
+                "chat_id": 12345,
+                "draft_id": 7,
+                "can_stop": true,
+                "keep_on_stop": true,
+                "rich_message": "{\"markdown\":\"Drafting...\"}"
+            },
+            "negative_draft_id": -1,
+            "zero_draft_id": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "Invalid rich message draft identifier: 0. It must be a non-zero integer."
+            },
+            "send_without_draft_id": {
+                "ok": false,
+                "exception": "NotificationChannels\\Telegram\\Exceptions\\CouldNotSendNotification",
+                "message": "You must provide a draft identifier with `draftId()` to send a rich message draft."
+            }
+        },
+        {
+            "id": "rich-message-draft:send-and-finalize-wire",
+            "send_request": {
+                "method": "POST",
+                "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendRichMessageDraft",
+                "content_type_kind": "application/x-www-form-urlencoded",
+                "form": {
+                    "chat_id": "12345",
+                    "draft_id": "42",
+                    "can_stop": "1",
+                    "keep_on_stop": "1",
+                    "rich_message": "{\"markdown\":\"Streaming\"}"
+                },
+                "raw_body": "chat_id=12345&draft_id=42&can_stop=1&keep_on_stop=1&rich_message=%7B%22markdown%22%3A%22Streaming%22%7D"
+            },
+            "finalize_request": {
+                "method": "POST",
+                "uri": "https://api.telegram.org/bot123456:SYNTHETIC-TEST-TOKEN/sendRichMessage",
+                "content_type_kind": "application/x-www-form-urlencoded",
+                "form": {
+                    "chat_id": "12345",
+                    "rich_message": "{\"markdown\":\"Streaming\"}"
+                },
+                "raw_body": "chat_id=12345&rich_message=%7B%22markdown%22%3A%22Streaming%22%7D"
+            },
+            "draft_payload_unchanged": {
+                "chat_id": 12345,
+                "draft_id": 42,
+                "can_stop": true,
+                "keep_on_stop": true,
+                "rich_message": "{\"markdown\":\"Streaming\"}"
+            }
+        }
+    ]
+}
