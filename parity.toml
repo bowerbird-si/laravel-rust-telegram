@@ -149,11 +149,17 @@ tests = [
 ]
 
 [[ability]]
+# PHP getPayloadValue(), toNotGiven() and toArray() map to get_payload_value(),
+# to_not_given() and to_payload(). A missing key yields None, and explicit JSON null yields
+# Some(Value::Null) in get_payload_value(). Both count as an absent recipient.
+# Conditionable::unless() maps to when(!condition, f). Use if/else or match for PHP's fallback
+# callback forms, and evaluate closure conditions before passing the bool to when().
 id = "shared.token_options_and_conditions"
 upstream = "HasSharedLogic::token(), hasToken(), options(), sendWhen(), canSend(), Conditionable::when()"
 status = "covered"
 core = true
 tests = [
+  "crates/laravel-rust-telegram-core/tests/client.rs::zero_draft_id_from_options_or_deserialization_and_getters_match_contract",
   "crates/laravel-rust-telegram-core/tests/conformance.rs::shared_logic_matches_php",
   "conformance/fixtures/shared.json#shared:options:merge",
   "conformance/fixtures/shared.json#shared:token:state",
@@ -364,6 +370,8 @@ tests = [
 # ------------------------------------------------------------------------------
 
 [[ability]]
+# PHP can receive a custom Guzzle client with arbitrary HTTP options. Configure the Rust adapter's
+# supported options directly or supply a custom Transport to the framework-free Client.
 id = "client.endpoints_and_encoding"
 upstream = "Telegram client config, all 19 Bot API endpoints, form_params JSON encoding, multipart encoding"
 status = "covered"
@@ -401,6 +409,9 @@ tests = [
 # ------------------------------------------------------------------------------
 
 [[ability]]
+# PHP tries routeNotificationFor(TelegramChannel::class) after an absent or invalid 'telegram'
+# route. Rust has a single typed Receives<TelegramChannel>::route() hook where callers can compose
+# their fallback logic.
 id = "channel.send_and_routing"
 upstream = "TelegramChannel::send(), routeNotificationFor('telegram'), plain string coercion, sendWhen skip, per-message token override, NotificationFailed event"
 status = "covered"

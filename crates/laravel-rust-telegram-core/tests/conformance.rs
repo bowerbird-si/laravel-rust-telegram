@@ -1325,14 +1325,19 @@ async fn client_endpoints_errors_and_retries_match_php() {
 
         let req = &transport.requests()[0];
         assert_eq!(req.url, exp_uri, "endpoint mismatch for {method}");
-        let form = parse_form(&req.body);
-        for (k, v) in call["request"]["form"].as_object().unwrap() {
-            assert_eq!(
-                form.get(k).map(String::as_str),
-                v.as_str(),
-                "form param `{k}` mismatch for {method}"
-            );
-        }
+        let mut actual: Vec<_> = url::form_urlencoded::parse(&req.body).into_owned().collect();
+        actual.sort_unstable();
+        let mut expected: Vec<_> = call["request"]["form"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(key, value)| (key.clone(), value.as_str().unwrap().to_owned()))
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(
+            actual, expected,
+            "form parameters differ for {method} ({exp_uri})"
+        );
     }
 
     // Missing token

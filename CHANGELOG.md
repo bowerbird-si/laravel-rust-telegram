@@ -6,6 +6,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
+### Changed
+
+- Test rejection of deserialized drafts with a zero draft ID and verify that the standalone sleeper wakes its executor.
+- Compare complete form payloads and failure-event requests with the pinned PHP fixtures.
+- Document raw draft forwarding and the Rust equivalents of PHP payload getters, conditional builders, routing fallback and HTTP client options.
+
 ## [0.1.0] - 2026-12-11
 
 Requires `laravel-rust` 0.3 for `laravel-rust-telegram`; `laravel-rust-telegram-core` has no framework dependency.

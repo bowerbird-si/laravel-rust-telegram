@@ -2,13 +2,15 @@
 
 //! Security, validation, redaction, and edge-case tests for `laravel-rust-telegram-core`.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::task::{Context, Wake};
+use std::time::Duration;
 
 use laravel_rust_telegram_core::{
     BotToken, Client, Endpoint, Error, HttpRequest, HttpResponse, MAX_RESPONSE_BYTES, MultipartPart, Payload,
-    TelegramEnvelope, TelegramFile, TelegramMessage, TelegramRichMessageDraft, Transport, TransportError,
-    WITHHELD_DESCRIPTION, is_loopback_endpoint, is_valid_url, parse_retry_after, redact_token,
-    validate_method_name,
+    Sleeper, StdSleeper, TelegramEnvelope, TelegramFile, TelegramMessage, TelegramRichMessageDraft,
+    Transport, TransportError, WITHHELD_DESCRIPTION, is_loopback_endpoint, is_valid_url, parse_retry_after,
+    redact_token, validate_method_name,
 };
 use serde_json::json;
 
@@ -354,14 +356,19 @@ async fn serialized_envelope_strips_raw_token_and_fails_closed() {
     assert!(matches!(err, Error::InvalidToken(_)), "{err:?}");
 }
 
-#[test]
-fn zero_draft_id_from_options_or_deserialization_and_getters_match_contract() {
+#[tokio::test]
+async fn zero_draft_id_from_options_or_deserialization_and_getters_match_contract() {
     let msg = TelegramMessage::create("hello");
     assert_eq!(msg.get_payload_value("text"), Some(&json!("hello")));
+    assert_eq!(msg.get_payload_value("chat_id"), None);
 
     let mut opts = Payload::new();
     opts.insert("chat_id".to_owned(), serde_json::Value::Null);
     let msg_null = TelegramMessage::create("hello").options(opts);
+    assert_eq!(
+        msg_null.get_payload_value("chat_id"),
+        Some(&serde_json::Value::Null)
+    );
     assert!(msg_null.to_not_given());
 
     let mut bad_draft_opts = Payload::new();
@@ -375,6 +382,40 @@ fn zero_draft_id_from_options_or_deserialization_and_getters_match_contract() {
     ));
     let env = TelegramEnvelope::from(bad_draft);
     assert!(matches!(env.validate(), Err(Error::InvalidRichMessageDraftId(0))));
+
+    let encoded = serde_json::to_string(&env).unwrap();
+    let decoded: TelegramEnvelope = serde_json::from_str(&encoded).unwrap();
+    let transport = ScriptedTransport::ok(200, br#"{"ok":true,"result":true}"#.to_vec());
+    let client = Client::new(
+        Some(BotToken::new("111111:DEFAULT-TOKEN").unwrap()),
+        transport.clone(),
+    );
+    assert!(matches!(
+        client.send(&decoded).await,
+        Err(Error::InvalidRichMessageDraftId(0))
+    ));
+    assert!(transport.last_request.lock().unwrap().is_none());
+}
+
+#[test]
+fn std_sleeper_yields_and_wakes_the_executor() {
+    struct NotifyExecutor(mpsc::Sender<()>);
+
+    impl Wake for NotifyExecutor {
+        fn wake(self: Arc<Self>) {
+            let _ = self.0.send(());
+        }
+    }
+
+    let (wake_tx, wake_rx) = mpsc::channel();
+    let waker = Arc::new(NotifyExecutor(wake_tx)).into();
+    let mut cx = Context::from_waker(&waker);
+
+    let mut sleep = StdSleeper.sleep(Duration::from_millis(250));
+    assert!(sleep.as_mut().poll(&mut cx).is_pending());
+    // Poll again only after the timer notifies the executor.
+    wake_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(sleep.as_mut().poll(&mut cx).is_ready());
 }
 
 #[tokio::test]

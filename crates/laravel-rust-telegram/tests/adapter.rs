@@ -259,6 +259,10 @@ async fn channel_conformance_matches_php_fixtures() {
         assert_eq!(captured[0].method, "sendMessage");
         assert_eq!(captured[0].status_code(), Some(400));
         assert_eq!(
+            serde_json::to_value(&captured[0].request).unwrap(),
+            c5["events"][0]["request"]
+        );
+        assert_eq!(
             captured[0].error.to_string(),
             c5["events"][0]["exception_message"].as_str().unwrap()
         );

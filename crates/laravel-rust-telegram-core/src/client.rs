@@ -542,6 +542,9 @@ impl<T: Transport> Client<T> {
 
     /// Calls `sendRichMessageDraft`. PHP: `Telegram::sendRichMessageDraft()`.
     ///
+    /// This low-level method forwards raw parameters directly. Use [`Client::send`] with a
+    /// [`crate::TelegramRichMessageDraft`] envelope for typed `draft_id` validation.
+    ///
     /// # Errors
     ///
     /// Returns [`Error`] on transport or API failure.
