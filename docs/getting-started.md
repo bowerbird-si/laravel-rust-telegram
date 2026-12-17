@@ -5,7 +5,7 @@ Install `laravel-rust-telegram`, register `TelegramServiceProvider`, configure y
 ## Prerequisites
 
 - Rust 1.99 or newer (edition 2024).
-- A Laravel for Rust 0.3 application (or use `laravel-rust-telegram-core` standalone without a framework).
+- A Laravel for Rust 0.4 application (or use `laravel-rust-telegram-core` standalone without a framework).
 - A Telegram bot token from [@BotFather](https://t.me/BotFather).
 
 ## Install
@@ -14,7 +14,7 @@ Add the crate to `Cargo.toml`:
 
 ```toml
 [dependencies]
-laravel-rust-telegram = "0.1"
+laravel-rust-telegram = "0.2"
 serde_json = "1"
 ```
 
@@ -22,7 +22,7 @@ To use only the builders and transport-agnostic client without Laravel for Rust:
 
 ```toml
 [dependencies]
-laravel-rust-telegram-core = "0.1"
+laravel-rust-telegram-core = "0.2"
 ```
 
 ## Register the service provider
